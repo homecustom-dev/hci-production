@@ -3,7 +3,8 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+base: mode === 'production' ? '/production/' : '/',
   plugins: [
     vue(),
     tailwindcss(),
@@ -18,4 +19,4 @@ export default defineConfig({
   server: {
     port: 5174,
   },
-})
+}))
