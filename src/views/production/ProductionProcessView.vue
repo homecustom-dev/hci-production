@@ -22,6 +22,7 @@ import {
 import api from '@/services/api'
 import PrintShippingLabel from '@/components/print/PrintShippingLabel.vue'
 import PrintPin from '@/components/print/PrintPin.vue'
+import PrintKipas from '@/components/print/PrintKipas.vue'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 
 GlobalWorkerOptions.workerSrc = new URL(
@@ -140,6 +141,7 @@ interface PrintPiece {
   orderNumber: string
   product: string
   sku: string
+  category: string
   designNumber: number | string
   copyNumber: number
   copyTotal: number
@@ -220,6 +222,29 @@ function getDesignSize(group: DesignGroupApi, productName = '', categoryName = '
   const widthValue = positiveNumber(data.width_mm, data.widthMm, data.width, data.design_width_mm, data.size_mm, pinSize)
   const heightValue = positiveNumber(data.height_mm, data.heightMm, data.height, data.design_height_mm, data.size_mm, pinSize, widthValue)
   return { width: widthValue || 44, height: heightValue || widthValue || 44, known: Boolean(widthValue && heightValue) }
+}
+
+function isKipasProduct(productName = '', categoryName = '', sku = ''): boolean {
+  return /kipas/i.test(`${productName} ${categoryName} ${sku}`)
+}
+
+function getProductPrintSize(
+  width: number,
+  height: number,
+  productName = '',
+  categoryName = '',
+  sku = '',
+): { width: number; height: number } {
+  // Ukuran fisik cut-line Kipas dari template Adobe Illustrator.
+  if (isKipasProduct(productName, categoryName, sku)) {
+    return { width: 203.22, height: 151.17 }
+  }
+
+  return { width, height }
+}
+
+function getPrintComponent(productName = '', categoryName = '', sku = '') {
+  return isKipasProduct(productName, categoryName, sku) ? PrintKipas : PrintPin
 }
 
 function extractPayload(value: any): any {
@@ -329,9 +354,8 @@ const allFilteredSelected = computed(() => filteredItems.value.length > 0 && fil
 const selectedPrintPieces = computed<PrintPiece[]>(() => {
   const pieces: PrintPiece[] = []
 
-  // Ukuran PIN khusus untuk hasil cetak:
-  // 44 mm -> 50 mm
-  // 55 mm -> 61 mm
+  // Ukuran PIN khusus untuk hasil cetak.
+  // Kipas ditangani terpisah melalui getProductPrintSize().
   // Ukuran selain itu tetap mengikuti ukuran desain.
   const getPrintSize = (size: number): number => {
     if (size === 44) return 53
@@ -345,8 +369,17 @@ const selectedPrintPieces = computed<PrintPiece[]>(() => {
 
       const copyTotal = Math.max(1, Math.floor(toNumber(design.designQty) || 1))
 
-      const printWidthMm = getPrintSize(design.widthMm)
-      const printHeightMm = getPrintSize(design.heightMm)
+      const baseWidthMm = getPrintSize(design.widthMm)
+      const baseHeightMm = getPrintSize(design.heightMm)
+      const productPrintSize = getProductPrintSize(
+        baseWidthMm,
+        baseHeightMm,
+        item.product,
+        item.category,
+        item.sku,
+      )
+      const printWidthMm = productPrintSize.width
+      const printHeightMm = productPrintSize.height
 
       for (let copy = 1; copy <= copyTotal; copy += 1) {
         pieces.push({
@@ -359,6 +392,7 @@ const selectedPrintPieces = computed<PrintPiece[]>(() => {
           orderNumber: item.orderNumber,
           product: item.product,
           sku: item.sku,
+          category: item.category,
           designNumber: design.designNumber,
           copyNumber: copy,
           copyTotal,
@@ -386,7 +420,7 @@ const printPages = computed<PrintPage[]>(() => {
   const contentBottom = pageHeightMm - pageMarginMm
 
   // Ukuran slot resi dibuat sebagai item pertama di grid.
-  // Setelah resi, PIN mengisi sisa lebar baris.
+  // Setelah resi, produk mengisi sisa lebar baris.
   // Jika tidak muat ke kanan, PIN otomatis turun ke baris berikutnya.
   const shippingWidthMm = 110
   const shippingHeightMm = 80
@@ -420,7 +454,7 @@ const printPages = computed<PrintPage[]>(() => {
   }
 
   // Resi menjadi item pertama dalam grid.
-  // Untuk satu item normal, hasilnya: RESI | PIN | PIN.
+  // Produk akan ditempatkan setelah resi jika masih muat, lalu otomatis turun baris.
   // PIN berikutnya akan otomatis wrap ke bawah.
   const shippingForPage = shippingPdfPages.value.filter((shipping) =>
     printItems.value.some((item) => item.orderId === shipping.orderId),
@@ -879,7 +913,7 @@ async function openPrintPreview(targetItems: ProductionItem[], mode: 'normal' | 
   shippingPdfPages.value = []
 
   // PDF resi dibuat kecil dan ditempatkan di bagian atas
-  // A4 yang sama dengan PIN, bukan dibuat menjadi lembar baru.
+  // A4 yang sama dengan produk, bukan dibuat menjadi lembar baru.
   await loadShippingPdfPages(targetItems)
 
   showPrintPreview.value = true
@@ -1234,7 +1268,7 @@ onUnmounted(() => {
       v-if="printMissingSize"
       class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
     >
-      {{ printMissingSize }} desain menggunakan ukuran default 44 × 44 mm
+      {{ printMissingSize }} desain belum memiliki ukuran fisik dari data desain
     </span>
   </div>
 
@@ -1247,7 +1281,7 @@ onUnmounted(() => {
       class="print-page"
     >
 
-      <!-- RESI + PIN MENGALIR DALAM SATU GRID A4 -->
+      <!-- RESI + PRODUK MENGALIR DALAM SATU GRID A4 -->
       <PrintShippingLabel
         v-for="shipping in page.shipping"
         :key="shipping.key"
@@ -1259,9 +1293,10 @@ onUnmounted(() => {
         }"
       />
 
-      <PrintPin
+      <component
         v-for="piece in page.pieces"
         :key="piece.key"
+        :is="getPrintComponent(piece.product, piece.category, piece.sku)"
         :piece="piece"
       />
 

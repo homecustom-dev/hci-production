@@ -265,6 +265,18 @@ const routes = [
         },
       },
 
+{
+  path: '/design/kipas/:id',
+  name: 'design-kipas',
+  component: () =>
+    import('@/views/design/KipasDesignView.vue'),
+
+  meta: {
+    requiresAuth: true,
+    permission: 'sales.update',
+  },
+},
+
 
       // =================================================
       // DESIGN GANCI

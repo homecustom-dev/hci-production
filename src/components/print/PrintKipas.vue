@@ -1,81 +1,347 @@
 <script setup lang="ts">
 interface PrintPiece {
-  key: string
+  key?: string
   imageUrl: string
-  widthMm: number
-  heightMm: number
-  orderNumber: string
-  qty: number
-  copyTotal: number
-  x: number
-  y: number
+
+  orderNumber?: string
+  resi?: string
+
+  copyNumber?: number
+  copyTotal?: number
+
+  qty?: number
 }
 
-defineProps<{ piece: PrintPiece }>()
+const props = defineProps<{
+  piece: PrintPiece
+}>()
+
+const orderNumber = props.piece.orderNumber?.trim() || '-'
+const resi = props.piece.resi?.trim() || '-'
+
+const qty =
+  Number(props.piece.qty) > 0
+    ? Number(props.piece.qty)
+    : Number(props.piece.copyTotal) > 0
+      ? Number(props.piece.copyTotal)
+      : 1
 </script>
 
 <template>
-  <div
-    class="print-piece print-kipas"
-    :style="{
-      left: `${piece.x}mm`,
-      top: `${piece.y}mm`,
-      width: `${piece.widthMm}mm`,
-    }"
-  >
+  <div class="print-page">
+
+    <!-- GAMBAR PNG DARI KIPAS DESIGN -->
     <img
-      :src="piece.imageUrl"
-      :alt="piece.orderNumber"
-      :style="{
-        width: `${piece.widthMm}mm`,
-        height: `${piece.heightMm}mm`,
-      }"
+      class="print-image"
+      :src="props.piece.imageUrl"
+      alt="Kipas"
     />
-    <div class="print-piece-label">
-      <strong>{{ piece.orderNumber }} - {{ piece.copyTotal }}</strong>
+
+    <!-- LABEL PALING BAWAH A4 -->
+    <div class="print-label">
+
+      <div class="print-label__row">
+        <span class="label-value">{{ orderNumber }}</span> - 
+        <span class="label-value">{{ resi }}</span> -
+        <span class="label-value">{{ qty }}</span>
+      </div>
+
     </div>
+
   </div>
 </template>
 
-<style>
-.print-kipas {
-  position: absolute;
-  overflow: visible;
-  font-family: Arial, sans-serif;
-}
+<style scoped>
+/*
+|--------------------------------------------------------------------------
+| A4
+|--------------------------------------------------------------------------
+*/
 
-.print-kipas img {
-  display: block;
-  max-width: none;
-  object-fit: contain;
-}
+.print-page {
+  width: 210mm;
+  height: 297mm;
 
-.print-kipas .print-piece-label {
   margin: 0;
   padding: 0;
-  line-height: 1;
-  white-space: nowrap;
+
+  position: relative;
+
+  box-sizing: border-box;
+
   overflow: hidden;
+
+  background: #fff;
+
+  page-break-after: always;
+  break-after: page;
 }
 
-.print-kipas .print-piece-label strong {
+
+/*
+|--------------------------------------------------------------------------
+| GAMBAR
+|--------------------------------------------------------------------------
+|
+| PNG langsung dari KipasDesignView.
+|
+| Lebar 190mm.
+| Tinggi otomatis mengikuti rasio PNG.
+|
+*/
+
+.print-image {
   display: block;
-  font-size: 5.2pt;
-  line-height: 1;
+
+  width: 202mm;
+  height: auto;
+
+  max-width: none;
+  max-height: none;
+
+  margin: 0;
+  padding: 0;
+
+  position: absolute;
+
+  left: 50%;
+  top: 3mm;
+
+  transform: translateX(-50%);
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| LABEL PALING BAWAH
+|--------------------------------------------------------------------------
+*/
+
+.print-label {
+  position: absolute;
+
+  left: 50%;
+
+  /*
+   * Posisi dari bawah A4.
+   */
+  bottom: 8mm;
+
+  transform: translateX(-50%);
+
+  width: 190mm;
+
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: center;
+
+  justify-content: center;
+
+  text-align: center;
+
+  font-family:
+    Arial,
+    Helvetica,
+    sans-serif;
+
+  color: #000;
+
+  line-height: 1.15;
+
+  box-sizing: border-box;
+
+  padding: 0;
+
+  /*
+   * Pastikan label tidak ikut
+   * memengaruhi posisi gambar.
+   */
+  z-index: 10;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| BARIS LABEL
+|--------------------------------------------------------------------------
+*/
+
+.print-label__row {
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 2mm;
+
+  width: 100%;
+
+  margin-bottom: 1mm;
+
+  text-align: center;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| BARIS TERAKHIR
+|--------------------------------------------------------------------------
+*/
+
+.print-label__row:last-child {
+  margin-bottom: 0;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| JUDUL
+|--------------------------------------------------------------------------
+*/
+
+.label-title {
+  font-size: 3mm;
+
+  font-weight: 700;
+
   white-space: nowrap;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| VALUE
+|--------------------------------------------------------------------------
+*/
+
+.label-value {
+  font-size: 3mm;
+
+  font-weight: 400;
+
+  white-space: nowrap;
+
+  max-width: 150mm;
+
   overflow: hidden;
+
   text-overflow: ellipsis;
 }
 
+
+/*
+|--------------------------------------------------------------------------
+| PRINT
+|--------------------------------------------------------------------------
+*/
+
 @media print {
-  .print-kipas {
-    break-inside: avoid;
-    page-break-inside: avoid;
+
+  @page {
+    size: A4 portrait;
+    margin: 0;
   }
 
-  .print-kipas img {
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
+  html,
+  body {
+    width: 210mm !important;
+    height: 297mm !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-page {
+    width: 210mm !important;
+    height: 297mm !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    position: relative !important;
+
+    overflow: hidden !important;
+
+    page-break-after: always !important;
+    break-after: page !important;
+
+    background: #fff !important;
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | GAMBAR
+  |--------------------------------------------------------------------------
+  */
+
+  .print-image {
+    position: absolute !important;
+
+    width: 202mm !important;
+    height: auto !important;
+
+    max-width: none !important;
+    max-height: none !important;
+
+    left: 50% !important;
+    top: 3mm !important;
+
+    transform: translateX(-50%) !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  /*
+  |--------------------------------------------------------------------------
+  | LABEL PALING BAWAH
+  |--------------------------------------------------------------------------
+  */
+
+  .print-label {
+    position: absolute !important;
+
+    left: 50% !important;
+
+    bottom: 8mm !important;
+
+    transform: translateX(-50%) !important;
+
+    width: 190mm !important;
+
+    display: flex !important;
+
+    flex-direction: column !important;
+
+    align-items: center !important;
+
+    justify-content: center !important;
+
+    text-align: center !important;
+
+
+    color: #000 !important;
+
+    padding: 0 !important;
+
+    z-index: 10 !important;
+  }
+
+  .print-label__row {
+    justify-content: center !important;
+
+    text-align: center !important;
+  }
+
+  .label-title,
+  .label-value {
+    text-align: center !important;
   }
 }
 </style>

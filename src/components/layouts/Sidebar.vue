@@ -27,6 +27,23 @@ import {
 
 /*
 |--------------------------------------------------------------------------
+| PROPS & EMITS
+|--------------------------------------------------------------------------
+*/
+
+const props = defineProps<{
+  open: boolean
+  mobileOpen: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'toggle'): void
+  (e: 'close'): void
+}>()
+
+
+/*
+|--------------------------------------------------------------------------
 | ROUTER & AUTH
 |--------------------------------------------------------------------------
 */
@@ -34,15 +51,6 @@ import {
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
-
-
-/*
-|--------------------------------------------------------------------------
-| SIDEBAR STATE
-|--------------------------------------------------------------------------
-*/
-
-const sidebarOpen = ref(true)
 
 
 /*
@@ -74,99 +82,52 @@ const can = (permission: string): boolean => {
 |--------------------------------------------------------------------------
 */
 
-/**
- * Dashboard
- */
 const canDashboard = computed(() => {
   return can('dashboard.view')
 })
 
-
-/**
- * Master Produk
- */
 const canMasterProduct = computed(() => {
   return can('inventory.view')
 })
 
-
-/**
- * Order
- */
 const canOrder = computed(() => {
   return can('sales.view')
 })
 
-
-/**
- * Import Pesanan
- */
 const canImportOrders = computed(() => {
   return can('sales.view')
 })
 
-
-/**
- * Import Resi
- */
 const canImportResi = computed(() => {
   return can('sales.update')
 })
 
-
-/**
- * Studio Design
- *
- * Admin Editing boleh.
- * Admin Printing tidak boleh.
- */
 const canDesign = computed(() => {
-
   return (
     can('sales.view') &&
-    auth.hasRole('admin_editing') ||
-    auth.hasRole('owner')
+    (
+      auth.hasRole('admin_editing') ||
+      auth.hasRole('owner')
+    )
   )
-
 })
 
-
-/**
- * Produksi
- *
- * Admin Editing tidak boleh.
- * Admin Printing boleh jika punya permission.
- */
 const canProduction = computed(() => {
-
   return (
     can('sales.view') &&
     !auth.hasRole('admin_editing')
   )
-
 })
 
-
-/**
- * Proses Produksi
- */
 const canProductionProcess = computed(() => {
-
   return (
     can('sales.update') &&
     !auth.hasRole('admin_editing')
   )
-
 })
 
-
-/**
- * Laporan
- */
 const canReports = computed(() => {
-
   return can('reports.view')
-
 })
 
 
@@ -176,10 +137,12 @@ const canReports = computed(() => {
 |--------------------------------------------------------------------------
 */
 
-const go = (path: string) => {
+const go = async (path: string) => {
+  await router.push(path)
 
-  router.push(path)
-
+  // Kalau sedang mobile,
+  // setelah memilih menu sidebar langsung ditutup.
+  emit('close')
 }
 
 
@@ -190,140 +153,68 @@ const go = (path: string) => {
 */
 
 const isActive = (path: string) => {
-
   if (path === '/') {
     return route.path === '/'
   }
 
   return route.path === path
-
 }
 
 
-/*
-|--------------------------------------------------------------------------
-| ORDER ACTIVE
-|--------------------------------------------------------------------------
-*/
-
 const isOrderActive = computed(() => {
-
   return (
     route.path.startsWith('/orders') ||
     route.path === '/import-orders' ||
     route.path === '/import-resi'
   )
-
 })
 
 
-/*
-|--------------------------------------------------------------------------
-| MASTER PRODUCT ACTIVE
-|--------------------------------------------------------------------------
-*/
-
 const isMasterProductActive = computed(() => {
-
   return (
     route.path === '/master/products' ||
     route.path === '/master/product-categories'
   )
-
 })
 
-
-/*
-|--------------------------------------------------------------------------
-| DESIGN ACTIVE
-|--------------------------------------------------------------------------
-*/
 
 const isDesignActive = computed(() => {
-
   return route.path.startsWith('/design')
-
 })
 
-
-/*
-|--------------------------------------------------------------------------
-| PRODUCTION ACTIVE
-|--------------------------------------------------------------------------
-*/
 
 const isProductionActive = computed(() => {
-
   return route.path.startsWith('/production')
-
 })
 
 
 /*
 |--------------------------------------------------------------------------
-| TOGGLE SIDEBAR
+| TOGGLE
 |--------------------------------------------------------------------------
 */
 
 const toggleSidebar = () => {
-
-  sidebarOpen.value = !sidebarOpen.value
-
+  emit('toggle')
 }
-
-
-/*
-|--------------------------------------------------------------------------
-| TOGGLE ORDER
-|--------------------------------------------------------------------------
-*/
 
 const toggleOrder = () => {
-
   orderOpen.value = !orderOpen.value
-
 }
-
-
-/*
-|--------------------------------------------------------------------------
-| TOGGLE MASTER PRODUCT
-|--------------------------------------------------------------------------
-*/
 
 const toggleMasterProduct = () => {
-
   masterProductOpen.value =
     !masterProductOpen.value
-
 }
-
-
-/*
-|--------------------------------------------------------------------------
-| TOGGLE DESIGN
-|--------------------------------------------------------------------------
-*/
 
 const toggleDesign = () => {
-
   designOpen.value =
     !designOpen.value
-
 }
 
-
-/*
-|--------------------------------------------------------------------------
-| TOGGLE PRODUCTION
-|--------------------------------------------------------------------------
-*/
-
 const toggleProduction = () => {
-
   productionOpen.value =
     !productionOpen.value
-
 }
 
 
@@ -334,9 +225,7 @@ const toggleProduction = () => {
 */
 
 const handleLogout = async () => {
-
   try {
-
     await auth.logout()
 
     await router.push({
@@ -344,28 +233,48 @@ const handleLogout = async () => {
     })
 
   } catch (error) {
-
     console.error(
       '[AUTH] Logout gagal:',
       error
     )
-
   }
-
 }
-
 </script>
 
 
 <template>
 
+  <!-- ===================================================== -->
+  <!-- MOBILE OVERLAY -->
+  <!-- ===================================================== -->
+
+  <div
+    v-if="mobileOpen"
+    class="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[1px] lg:hidden"
+    @click="emit('close')"
+  />
+
+
+  <!-- ===================================================== -->
+  <!-- SIDEBAR -->
+  <!-- ===================================================== -->
+
   <aside
-    class="fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white transition-all duration-300"
-    :class="
-      sidebarOpen
-        ? 'w-72'
-        : 'w-20'
-    "
+    class="fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white shadow-sm transition-all duration-300"
+    :class="[
+      /* DESKTOP */
+      open
+        ? 'lg:w-72'
+        : 'lg:w-20',
+
+      /* MOBILE */
+      mobileOpen
+        ? 'translate-x-0 w-72'
+        : '-translate-x-full w-72',
+
+      /* DESKTOP SELALU TERLIHAT */
+      'lg:translate-x-0'
+    ]"
   >
 
     <!-- ===================================================== -->
@@ -373,34 +282,34 @@ const handleLogout = async () => {
     <!-- ===================================================== -->
 
     <div
-      class="flex h-20 items-center border-b border-slate-200"
+      class="flex h-20 shrink-0 items-center border-b border-slate-200"
       :class="
-        sidebarOpen
+        open
           ? 'justify-between px-5'
           : 'justify-center px-3'
       "
     >
 
-      <!-- LOGO -->
+      <!-- LOGO OPEN -->
 
       <div
-        v-if="sidebarOpen"
-        class="flex items-center gap-3"
+        v-if="open"
+        class="flex min-w-0 items-center gap-3"
       >
 
         <div
-          class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white"
         >
           HC
         </div>
 
-        <div>
+        <div class="min-w-0">
 
-          <div class="text-sm font-bold text-slate-900">
+          <div class="truncate text-sm font-bold text-slate-900">
             Home Custom
           </div>
 
-          <div class="text-xs text-slate-500">
+          <div class="truncate text-xs text-slate-500">
             Production
           </div>
 
@@ -413,22 +322,22 @@ const handleLogout = async () => {
 
       <div
         v-else
-        class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white"
+        class="hidden h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white lg:flex"
       >
         HC
       </div>
 
 
-      <!-- TOGGLE -->
+      <!-- DESKTOP TOGGLE -->
 
       <button
         type="button"
-        class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+        class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 lg:flex"
         @click="toggleSidebar"
       >
 
         <X
-          v-if="sidebarOpen"
+          v-if="open"
           :size="20"
         />
 
@@ -437,6 +346,17 @@ const handleLogout = async () => {
           :size="20"
         />
 
+      </button>
+
+
+      <!-- MOBILE CLOSE -->
+
+      <button
+        type="button"
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+        @click="emit('close')"
+      >
+        <X :size="20" />
       </button>
 
     </div>
@@ -462,7 +382,7 @@ const handleLogout = async () => {
             ? 'bg-slate-900 text-white'
             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-          sidebarOpen
+          open
             ? 'gap-3 px-3 py-2.5'
             : 'justify-center px-2 py-3'
         ]"
@@ -472,7 +392,7 @@ const handleLogout = async () => {
         <LayoutDashboard :size="20" />
 
         <span
-          v-if="sidebarOpen"
+          v-if="open"
           class="text-sm font-medium"
         >
           Dashboard
@@ -498,7 +418,7 @@ const handleLogout = async () => {
               ? 'text-slate-900'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-            sidebarOpen
+            open
               ? 'justify-between px-3 py-2.5'
               : 'justify-center px-2 py-3'
           ]"
@@ -508,7 +428,7 @@ const handleLogout = async () => {
           <div
             class="flex items-center"
             :class="
-              sidebarOpen
+              open
                 ? 'gap-3'
                 : 'justify-center'
             "
@@ -517,7 +437,7 @@ const handleLogout = async () => {
             <Boxes :size="20" />
 
             <span
-              v-if="sidebarOpen"
+              v-if="open"
               class="text-sm font-medium"
             >
               Master Produk
@@ -528,7 +448,7 @@ const handleLogout = async () => {
 
           <ChevronDown
             v-if="
-              sidebarOpen &&
+              open &&
               masterProductOpen
             "
             :size="17"
@@ -536,7 +456,7 @@ const handleLogout = async () => {
 
           <ChevronRight
             v-if="
-              sidebarOpen &&
+              open &&
               !masterProductOpen
             "
             :size="17"
@@ -549,13 +469,11 @@ const handleLogout = async () => {
 
         <div
           v-if="
-            sidebarOpen &&
+            open &&
             masterProductOpen
           "
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
-
-          <!-- MASTER PRODUK -->
 
           <button
             type="button"
@@ -576,8 +494,6 @@ const handleLogout = async () => {
 
           </button>
 
-
-          <!-- KATEGORI PRODUK -->
 
           <button
             type="button"
@@ -620,7 +536,7 @@ const handleLogout = async () => {
               ? 'text-slate-900'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-            sidebarOpen
+            open
               ? 'justify-between px-3 py-2.5'
               : 'justify-center px-2 py-3'
           ]"
@@ -630,7 +546,7 @@ const handleLogout = async () => {
           <div
             class="flex items-center"
             :class="
-              sidebarOpen
+              open
                 ? 'gap-3'
                 : 'justify-center'
             "
@@ -639,7 +555,7 @@ const handleLogout = async () => {
             <Package :size="20" />
 
             <span
-              v-if="sidebarOpen"
+              v-if="open"
               class="text-sm font-medium"
             >
               Order
@@ -650,7 +566,7 @@ const handleLogout = async () => {
 
           <ChevronDown
             v-if="
-              sidebarOpen &&
+              open &&
               orderOpen
             "
             :size="17"
@@ -658,7 +574,7 @@ const handleLogout = async () => {
 
           <ChevronRight
             v-if="
-              sidebarOpen &&
+              open &&
               !orderOpen
             "
             :size="17"
@@ -671,13 +587,11 @@ const handleLogout = async () => {
 
         <div
           v-if="
-            sidebarOpen &&
+            open &&
             orderOpen
           "
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
-
-          <!-- IMPORT PESANAN -->
 
           <button
             v-if="canImportOrders"
@@ -700,8 +614,6 @@ const handleLogout = async () => {
           </button>
 
 
-          <!-- IMPORT RESI -->
-
           <button
             v-if="canImportResi"
             type="button"
@@ -722,8 +634,6 @@ const handleLogout = async () => {
 
           </button>
 
-
-          <!-- SEMUA PESANAN -->
 
           <button
             v-if="can('sales.view')"
@@ -746,8 +656,6 @@ const handleLogout = async () => {
           </button>
 
 
-          <!-- MENUNGGU DESAIN -->
-
           <button
             v-if="can('sales.view')"
             type="button"
@@ -768,8 +676,6 @@ const handleLogout = async () => {
 
           </button>
 
-
-          <!-- MENUNGGU PRODUKSI -->
 
           <button
             v-if="can('sales.view')"
@@ -813,7 +719,7 @@ const handleLogout = async () => {
               ? 'text-slate-900'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-            sidebarOpen
+            open
               ? 'justify-between px-3 py-2.5'
               : 'justify-center px-2 py-3'
           ]"
@@ -823,7 +729,7 @@ const handleLogout = async () => {
           <div
             class="flex items-center"
             :class="
-              sidebarOpen
+              open
                 ? 'gap-3'
                 : 'justify-center'
             "
@@ -832,7 +738,7 @@ const handleLogout = async () => {
             <Palette :size="20" />
 
             <span
-              v-if="sidebarOpen"
+              v-if="open"
               class="text-sm font-medium"
             >
               Studio Design
@@ -843,7 +749,7 @@ const handleLogout = async () => {
 
           <ChevronDown
             v-if="
-              sidebarOpen &&
+              open &&
               designOpen
             "
             :size="17"
@@ -851,7 +757,7 @@ const handleLogout = async () => {
 
           <ChevronRight
             v-if="
-              sidebarOpen &&
+              open &&
               !designOpen
             "
             :size="17"
@@ -864,13 +770,11 @@ const handleLogout = async () => {
 
         <div
           v-if="
-            sidebarOpen &&
+            open &&
             designOpen
           "
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
-
-          <!-- ANTRIAN DESAIN -->
 
           <button
             v-if="can('sales.view')"
@@ -893,8 +797,6 @@ const handleLogout = async () => {
           </button>
 
 
-          <!-- PROSES DESAIN -->
-
           <button
             v-if="can('sales.update')"
             type="button"
@@ -915,8 +817,6 @@ const handleLogout = async () => {
 
           </button>
 
-
-          <!-- SELESAI DESAIN -->
 
           <button
             v-if="can('sales.view')"
@@ -960,7 +860,7 @@ const handleLogout = async () => {
               ? 'text-slate-900'
               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-            sidebarOpen
+            open
               ? 'justify-between px-3 py-2.5'
               : 'justify-center px-2 py-3'
           ]"
@@ -970,7 +870,7 @@ const handleLogout = async () => {
           <div
             class="flex items-center"
             :class="
-              sidebarOpen
+              open
                 ? 'gap-3'
                 : 'justify-center'
             "
@@ -979,7 +879,7 @@ const handleLogout = async () => {
             <Factory :size="20" />
 
             <span
-              v-if="sidebarOpen"
+              v-if="open"
               class="text-sm font-medium"
             >
               Produksi
@@ -990,7 +890,7 @@ const handleLogout = async () => {
 
           <ChevronDown
             v-if="
-              sidebarOpen &&
+              open &&
               productionOpen
             "
             :size="17"
@@ -998,7 +898,7 @@ const handleLogout = async () => {
 
           <ChevronRight
             v-if="
-              sidebarOpen &&
+              open &&
               !productionOpen
             "
             :size="17"
@@ -1011,13 +911,11 @@ const handleLogout = async () => {
 
         <div
           v-if="
-            sidebarOpen &&
+            open &&
             productionOpen
           "
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
-
-          <!-- ANTRIAN PRODUKSI -->
 
           <button
             v-if="can('sales.view')"
@@ -1040,8 +938,6 @@ const handleLogout = async () => {
           </button>
 
 
-          <!-- PROSES PRODUKSI -->
-
           <button
             v-if="canProductionProcess"
             type="button"
@@ -1062,8 +958,6 @@ const handleLogout = async () => {
 
           </button>
 
-
-          <!-- SELESAI PRODUKSI -->
 
           <button
             v-if="can('sales.view')"
@@ -1103,7 +997,7 @@ const handleLogout = async () => {
             ? 'bg-slate-900 text-white'
             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
 
-          sidebarOpen
+          open
             ? 'gap-3 px-3 py-2.5'
             : 'justify-center px-2 py-3'
         ]"
@@ -1113,7 +1007,7 @@ const handleLogout = async () => {
         <BarChart3 :size="20" />
 
         <span
-          v-if="sidebarOpen"
+          v-if="open"
           class="text-sm font-medium"
         >
           Laporan Produksi
@@ -1128,7 +1022,7 @@ const handleLogout = async () => {
     <!-- FOOTER -->
     <!-- ===================================================== -->
 
-    <div class="border-t border-slate-200 p-3">
+    <div class="shrink-0 border-t border-slate-200 p-3">
 
       <!-- PENGATURAN -->
 
@@ -1136,7 +1030,7 @@ const handleLogout = async () => {
         type="button"
         class="flex w-full items-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
         :class="
-          sidebarOpen
+          open
             ? 'gap-3 px-3 py-2.5'
             : 'justify-center px-2 py-3'
         "
@@ -1146,7 +1040,7 @@ const handleLogout = async () => {
         <Settings :size="20" />
 
         <span
-          v-if="sidebarOpen"
+          v-if="open"
           class="text-sm font-medium"
         >
           Pengaturan
@@ -1161,7 +1055,7 @@ const handleLogout = async () => {
         type="button"
         class="mt-1 flex w-full items-center rounded-lg text-red-600 transition hover:bg-red-50 hover:text-red-700"
         :class="
-          sidebarOpen
+          open
             ? 'gap-3 px-3 py-2.5'
             : 'justify-center px-2 py-3'
         "
@@ -1171,7 +1065,7 @@ const handleLogout = async () => {
         <LogOut :size="20" />
 
         <span
-          v-if="sidebarOpen"
+          v-if="open"
           class="text-sm font-medium"
         >
           Logout

@@ -2,12 +2,16 @@
 import { computed } from 'vue'
 import {
   Bell,
-  UserCircle,
+  Menu,
 } from 'lucide-vue-next'
 
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+
+const emit = defineEmits<{
+  (e: 'toggle-sidebar'): void
+}>()
 
 const userName = computed(() => {
   return auth.user?.name || 'User'
@@ -51,60 +55,83 @@ const userInitial = computed(() => {
 
 <template>
   <header
-    class="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-8"
+    class="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8"
   >
 
     <!-- LEFT -->
-    <div>
-      <h1 class="text-lg font-bold text-slate-900">
-        HCI Production
-      </h1>
+    <div class="flex min-w-0 items-center gap-3">
 
-      <p class="text-xs text-slate-500">
-        Sistem Manajemen Produksi
-      </p>
+      <!-- MOBILE MENU -->
+      <button
+        type="button"
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 lg:hidden"
+        @click="emit('toggle-sidebar')"
+      >
+        <Menu :size="22" />
+      </button>
+
+
+      <!-- TITLE -->
+      <div class="min-w-0">
+
+        <h1 class="truncate text-base font-bold text-slate-900 sm:text-lg">
+          HCI Production
+        </h1>
+
+        <p class="truncate text-[11px] text-slate-500 sm:text-xs">
+          Sistem Manajemen Produksi
+        </p>
+
+      </div>
+
     </div>
 
 
     <!-- RIGHT -->
-    <div class="flex items-center gap-4">
+    <div class="flex shrink-0 items-center gap-2 sm:gap-4">
 
       <!-- NOTIFICATION -->
       <button
         type="button"
-        class="relative rounded-xl p-2.5 text-slate-500 hover:bg-slate-100"
+        class="relative rounded-xl p-2.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
       >
+
         <Bell :size="20" />
 
         <span
           class="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500"
         />
+
       </button>
 
 
       <!-- USER LOGIN -->
-      <div class="flex items-center gap-3 border-l border-slate-200 pl-4">
+      <div
+        class="flex items-center gap-2 border-l border-slate-200 pl-2 sm:gap-3 sm:pl-4"
+      >
 
         <!-- AVATAR -->
         <div
-          class="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-sm font-bold text-white"
         >
           {{ userInitial }}
         </div>
 
 
         <!-- DATA USER -->
-        <div class="leading-tight">
+        <div
+          class="hidden leading-tight sm:block"
+        >
 
-          <div class="text-sm font-semibold text-slate-800">
+          <div class="max-w-[180px] truncate text-sm font-semibold text-slate-800">
             {{ userName }}
           </div>
 
-          <div class="text-xs text-slate-500">
+          <div class="max-w-[180px] truncate text-xs text-slate-500">
             {{ userRole }}
           </div>
 
-          <div class="text-[10px] text-slate-400">
+          <div class="max-w-[180px] truncate text-[10px] text-slate-400">
             {{ userEmail }}
           </div>
 
