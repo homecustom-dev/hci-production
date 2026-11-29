@@ -19,7 +19,7 @@ import api from '@/services/api'
  */
 const KIPAS_WIDTH_MM = 203.22
 const KIPAS_HEIGHT_MM = 151.17
-const GAP_MM = -12
+const GAP_MM = -14
 
 // Rasio canvas mengikuti 1 Kipas x 2 sisi + gap.
 const BASE_WIDTH = 1200
@@ -27,6 +27,9 @@ const SCALE = BASE_WIDTH / KIPAS_WIDTH_MM
 const SIDE_HEIGHT = Math.round(KIPAS_HEIGHT_MM * SCALE)
 const GAP = Math.round(GAP_MM * SCALE)
 const BASE_HEIGHT = SIDE_HEIGHT * 2 + GAP
+
+// Warna outline/cutline Kipas Kerang
+const KIPAS_OUTLINE_COLOR = '#2563eb'
 
 const route = useRoute()
 const router = useRouter()
@@ -67,6 +70,8 @@ interface DesignGroup {
   status: string | null
   saved_at: string | null
   image_endpoint: string | null
+  front_image_endpoint?: string | null
+  back_image_endpoint?: string | null
 }
 interface SideState {
   image: HTMLImageElement | null
@@ -127,17 +132,65 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-function kipasPath(ctx: CanvasRenderingContext2D, ox: number, oy: number, scale = SCALE) {
-  // Cut-line Kipas Kerang dari template Illustrator, dinormalisasi 203.22 x 151.17 mm.
+function kipasPath(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  scale = SCALE
+) {
+  // Cut-line Kipas Kerang diambil dari vector template Adobe Illustrator.
+  // Koordinat vector dinormalisasi ke ukuran kerja 203.22 x 151.17 mm.
   ctx.beginPath()
-  const p = (x: number, y: number) => [ox + x * scale, oy + y * scale] as const
-  let [x, y] = p(37.77, 151.17); ctx.moveTo(x, y)
-  ctx.bezierCurveTo(...p(37.77,151.17), ...p(66.82,134.00), ...p(101.52,134.00))
-  ctx.bezierCurveTo(...p(136.39,134.00), ...p(164.41,151.17), ...p(164.41,151.17))
-  ctx.bezierCurveTo(...p(164.41,151.17), ...p(201.99,126.65), ...p(199.10,70.55))
-  ctx.bezierCurveTo(...p(196.20,14.37), ...p(143.93,0), ...p(101.87,0))
-  ctx.bezierCurveTo(...p(61.16,0), ...p(7.39,10.07), ...p(2.44,70.95))
-  ctx.bezierCurveTo(...p(0,125.77), ...p(37.77,151.17), ...p(37.77,151.17))
+
+  const p = (x: number, y: number) =>
+    [ox + x * scale, oy + y * scale] as const
+
+  // Titik awal: bagian bawah kiri / bawah tengah.
+  let [x, y] = p(36.94096, 151.17)
+  ctx.moveTo(x, y)
+
+  // Bawah kiri -> bagian bawah tengah.
+  ctx.bezierCurveTo(
+    ...p(36.94096, 151.17),
+    ...p(66.05995, 134.41580),
+    ...p(101.07308, 134.41580)
+  )
+
+  // Bagian bawah tengah -> bawah kanan.
+  ctx.bezierCurveTo(
+    ...p(136.63268, 134.41580),
+    ...p(165.21297, 151.17),
+    ...p(165.21297, 151.17)
+  )
+
+  // Sisi kanan bawah -> sisi kanan atas.
+  ctx.bezierCurveTo(
+    ...p(165.21297, 151.17),
+    ...p(203.22, 127.06541),
+    ...p(201.67145, 72.23123)
+  )
+
+  // Sisi kanan -> busur atas.
+  ctx.bezierCurveTo(
+    ...p(200.07021, 15.52524),
+    ...p(128.13416, 0),
+    ...p(103.05287, 0)
+  )
+
+  // Busur atas -> sisi kiri.
+  ctx.bezierCurveTo(
+    ...p(76.89598, 0),
+    ...p(0, 16.12374),
+    ...p(2.58246, 74.53988)
+  )
+
+  // Sisi kiri -> kembali ke titik bawah.
+  ctx.bezierCurveTo(
+    ...p(5.14125, 132.42393),
+    ...p(36.94096, 151.17),
+    ...p(36.94096, 151.17)
+  )
+
   ctx.closePath()
 }
 
@@ -195,7 +248,7 @@ function drawSide(
 
   kipasPath(ctx, ox, oy)
 
-  ctx.strokeStyle = '#000000'
+  ctx.strokeStyle = KIPAS_OUTLINE_COLOR
   ctx.lineWidth = 3
   ctx.stroke()
 
@@ -367,18 +420,99 @@ async function selectGroup(number: number) {
 async function loadSavedGroup(group: DesignGroup) {
   if (!group.image_endpoint) { clearEditor(); return }
   try {
-    const response = await api.get(group.image_endpoint, { responseType: 'blob' })
-    const url = URL.createObjectURL(response.data)
-    const img = await loadImage(url)
-    // Backend lama menyimpan satu PNG. Untuk kompatibilitas, tampilkan PNG tersimpan
-    // sebagai komposisi pada sisi depan terlebih dahulu; desain baru tetap memakai 2 sisi.
-    front.value.image = img
-    front.value.fileName = `Desain ${group.design_number} tersimpan`
-    back.value.image = null
-    back.value.fileName = 'Belum ada desain belakang'
-    resetSide(front.value, 0)
-    resetSide(back.value, SIDE_HEIGHT + GAP)
-    URL.revokeObjectURL(url)
+    // Desain baru menyimpan file DEPAN dan BELAKANG secara terpisah.
+    // Record lama tetap didukung dengan fallback ke PNG gabungan.
+    const frontEndpoint = group.front_image_endpoint || `${group.image_endpoint}?side=front`
+    const backEndpoint = group.back_image_endpoint || `${group.image_endpoint}?side=back`
+
+    if (group.front_image_endpoint && group.back_image_endpoint) {
+      const [frontResponse, backResponse] = await Promise.all([
+        api.get(frontEndpoint, { responseType: 'blob' }),
+        api.get(backEndpoint, { responseType: 'blob' }),
+      ])
+
+      const frontUrl = URL.createObjectURL(frontResponse.data)
+      const backUrl = URL.createObjectURL(backResponse.data)
+      try {
+        front.value.image = await loadImage(frontUrl)
+        back.value.image = await loadImage(backUrl)
+      } finally {
+        URL.revokeObjectURL(frontUrl)
+        URL.revokeObjectURL(backUrl)
+      }
+
+      const data = (group as any).design_data || {}
+      if (data.front) {
+        front.value.fileName = data.front.file_name || `Desain ${group.design_number} - Depan`
+        front.value.zoom = Number(data.front.zoom ?? 1)
+        front.value.x = Number(data.front.x ?? BASE_WIDTH / 2)
+        front.value.y = Number(data.front.y ?? SIDE_HEIGHT / 2)
+      } else resetSide(front.value, 0)
+
+      if (data.back) {
+        back.value.fileName = data.back.file_name || `Desain ${group.design_number} - Belakang`
+        back.value.zoom = Number(data.back.zoom ?? 1)
+        back.value.x = Number(data.back.x ?? BASE_WIDTH / 2)
+        back.value.y = Number(data.back.y ?? SIDE_HEIGHT + GAP + SIDE_HEIGHT / 2)
+      } else resetSide(back.value, SIDE_HEIGHT + GAP)
+    } else {
+      // Record lama hanya memiliki 1 PNG gabungan (DEPAN + BELAKANG).
+      // Jangan memasukkan PNG gabungan langsung ke sisi DEPAN karena
+      // hasilnya akan membuat desain BELAKANG ikut terlihat di area DEPAN.
+      // Kita potong kembali PNG gabungan menjadi 2 image sisi.
+      const response = await api.get(group.image_endpoint, { responseType: 'blob' })
+      const url = URL.createObjectURL(response.data)
+      try {
+        const combined = await loadImage(url)
+
+        const cropSide = (sourceY: number): Promise<HTMLImageElement> =>
+          new Promise((resolve, reject) => {
+            const cropCanvas = document.createElement('canvas')
+            cropCanvas.width = BASE_WIDTH
+            cropCanvas.height = SIDE_HEIGHT
+            const cropCtx = cropCanvas.getContext('2d')
+            if (!cropCtx) {
+              reject(new Error('Canvas crop tidak tersedia.'))
+              return
+            }
+
+            cropCtx.fillStyle = '#ffffff'
+            cropCtx.fillRect(0, 0, BASE_WIDTH, SIDE_HEIGHT)
+            cropCtx.drawImage(
+              combined,
+              0, sourceY, BASE_WIDTH, SIDE_HEIGHT,
+              0, 0, BASE_WIDTH, SIDE_HEIGHT
+            )
+
+            cropCanvas.toBlob(blob => {
+              if (!blob) {
+                reject(new Error('Gagal membuat crop desain.'))
+                return
+              }
+              const cropUrl = URL.createObjectURL(blob)
+              loadImage(cropUrl)
+                .then(resolve)
+                .catch(reject)
+                .finally(() => URL.revokeObjectURL(cropUrl))
+            }, 'image/png')
+          })
+
+        front.value.image = await cropSide(0)
+        back.value.image = await cropSide(SIDE_HEIGHT + GAP)
+
+        const data = (group as any).design_data || {}
+        // Karena image lama sudah merupakan hasil render final per sisi,
+        // jangan terapkan zoom/posisi lama lagi ke hasil crop.
+        resetSide(front.value, 0)
+        resetSide(back.value, SIDE_HEIGHT + GAP)
+        front.value.fileName = data.front?.file_name || `Desain ${group.design_number} - Depan`
+        back.value.fileName = data.back?.file_name || `Desain ${group.design_number} - Belakang`
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+
+    activeSide.value = 'front'
     drawCanvas()
   } catch (e) {
     console.error(e)
@@ -391,6 +525,32 @@ function canvasToBlob(): Promise<Blob> {
     const canvas = canvasEl.value
     if (!canvas) return reject(new Error('Canvas tidak ditemukan.'))
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Gagal membuat PNG.')), 'image/png')
+  })
+}
+
+function sideToBlob(side: SideState, y: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = BASE_WIDTH
+    canvas.height = SIDE_HEIGHT
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return reject(new Error('Canvas sisi tidak ditemukan.'))
+    ctx.clearRect(0, 0, BASE_WIDTH, SIDE_HEIGHT)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, BASE_WIDTH, SIDE_HEIGHT)
+
+    ctx.save()
+    kipasPath(ctx, 0, 0)
+    ctx.clip()
+    if (side.image && side.image.complete && side.image.naturalWidth > 0) {
+      const cover = Math.max(BASE_WIDTH / side.image.naturalWidth, SIDE_HEIGHT / side.image.naturalHeight)
+      const w = side.image.naturalWidth * cover * side.zoom
+      const h = side.image.naturalHeight * cover * side.zoom
+      ctx.drawImage(side.image, side.x - w / 2, side.y - y - h / 2, w, h)
+    }
+    ctx.restore()
+
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Gagal membuat gambar sisi.')), 'image/png')
   })
 }
 
@@ -419,10 +579,20 @@ async function saveDesign() {
     drawCanvas(false)
     const blob = await canvasToBlob()
     const file = new File([blob], `kipas-${group.design_number}.png`, { type: 'image/png' })
+
+    // Simpan source DEPAN dan BELAKANG juga, supaya editor bisa direstore
+    // setelah halaman ditutup / dibuka kembali.
+    const frontBlob = await sideToBlob(front.value, 0)
+    const backBlob = await sideToBlob(back.value, SIDE_HEIGHT + GAP)
+    const frontFile = new File([frontBlob], `kipas-${group.design_number}-depan.png`, { type: 'image/png' })
+    const backFile = new File([backBlob], `kipas-${group.design_number}-belakang.png`, { type: 'image/png' })
+
     const formData = new FormData()
     formData.append('design_number', String(group.design_number))
     formData.append('design_qty', String(group.design_qty))
     formData.append('design_image', file)
+    formData.append('front_image', frontFile)
+    formData.append('back_image', backFile)
     formData.append('design_data', JSON.stringify({
       product_type: 'KIPAS',
       width_mm: KIPAS_WIDTH_MM,
@@ -442,6 +612,9 @@ async function saveDesign() {
     group.status = 'draft'
     group.saved_at = result.saved_at
     group.image_endpoint = `${endpoint.value}/${result.id}/image`
+    group.front_image_endpoint = result.front_image_endpoint ?? `${endpoint.value}/${result.id}/image?side=front`
+    group.back_image_endpoint = result.back_image_endpoint ?? `${endpoint.value}/${result.id}/image?side=back`
+    group.design_data = result.design_data ?? JSON.parse(formData.get('design_data') as string)
     if (item.value) item.value.design_status = 'proses_desain'
     successMessage.value = `Kelompok Desain ${group.design_number} berhasil disimpan sebagai draft.`
   } catch (e:any) {
@@ -475,6 +648,9 @@ async function loadGroups() {
     status: g.status ?? null,
     saved_at: g.saved_at ?? null,
     image_endpoint: g.image_endpoint ?? null,
+    front_image_endpoint: g.front_image_endpoint ?? null,
+    back_image_endpoint: g.back_image_endpoint ?? null,
+    design_data: g.design_data ?? null,
   })).sort((a:DesignGroup,b:DesignGroup) => a.design_number - b.design_number)
   return data
 }
@@ -497,7 +673,11 @@ async function loadOrder() {
       activeGroupNumber.value = 1
       clearEditor()
     } else {
-      activeGroupNumber.value = groups.value[0].design_number
+      // Jangan set activeGroupNumber lebih dulu.
+      // selectGroup() memang sengaja return jika nomor yang dipilih
+      // sama dengan activeGroupNumber. Saat halaman pertama kali dibuka,
+      // kita harus membiarkan selectGroup() menjalankan loadSavedGroup().
+      activeGroupNumber.value = null
       await selectGroup(groups.value[0].design_number)
     }
   } catch (e:any) {

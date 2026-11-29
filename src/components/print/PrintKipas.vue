@@ -125,7 +125,7 @@ const qty =
   /*
    * Posisi dari bawah A4.
    */
-  bottom: 8mm;
+  bottom: 4mm;
 
   transform: translateX(-50%);
 
@@ -175,11 +175,11 @@ const qty =
 
   justify-content: center;
 
-  gap: 2mm;
+  gap: 1mm;
 
   width: 100%;
 
-  margin-bottom: 1mm;
+  margin-bottom: 0mm;
 
   text-align: center;
 }
@@ -203,9 +203,9 @@ const qty =
 */
 
 .label-title {
-  font-size: 3mm;
+  font-size: 4.2mm;
 
-  font-weight: 700;
+  font-weight: 900;
 
   white-space: nowrap;
 }
@@ -218,9 +218,9 @@ const qty =
 */
 
 .label-value {
-  font-size: 3mm;
+  font-size: 4.2mm;
 
-  font-weight: 400;
+  font-weight: 900;
 
   white-space: nowrap;
 

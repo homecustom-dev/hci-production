@@ -343,7 +343,7 @@ const routes = [
         path: 'reports',
         name: 'reports',
         component: () =>
-          import('@/views/reports/ProductionReportView.vue'),
+          import('@/views/reports/ReportsView.vue'),
 
         meta: {
           permission: 'reports.view',

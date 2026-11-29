@@ -260,7 +260,7 @@ const handleLogout = async () => {
   <!-- ===================================================== -->
 
   <aside
-    class="fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white shadow-sm transition-all duration-300"
+    class="fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200 bg-white transition-all duration-300"
     :class="[
       /* DESKTOP */
       open
