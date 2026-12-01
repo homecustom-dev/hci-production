@@ -11,6 +11,7 @@ const api = axios.create({
 
   headers: {
     Accept: 'application/json',
+    'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   },
 
@@ -18,14 +19,13 @@ const api = axios.create({
 })
 
 /**
- * CSRF COOKIE
+ * Ambil CSRF cookie dari Laravel Sanctum.
  */
 export async function getCsrfCookie() {
-
   try {
-
     console.log(
-      '[AUTH] Mengambil CSRF cookie...'
+      '[AUTH] Mengambil CSRF cookie...',
+      `${LARAVEL_BASE_URL}/sanctum/csrf-cookie`
     )
 
     await axios.get(
@@ -37,88 +37,17 @@ export async function getCsrfCookie() {
           Accept: 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
         },
+
+        // Jangan gunakan response cache browser
+        params: {
+          _: Date.now(),
+        },
       }
     )
 
-    console.log(
-      '[AUTH] CSRF cookie berhasil'
-    )
-
+    console.log('[AUTH] CSRF cookie berhasil diambil')
   } catch (error: any) {
-
-    console.error(
-      '[AUTH] Gagal mengambil CSRF cookie'
-    )
-
-    console.error(
-      'STATUS:',
-      error?.response?.status
-    )
-
-    console.error(
-      'DATA:',
-      error?.response?.data
-    )
-
-    throw error
-  }
-}
-
-/**
- * REQUEST LOG
- */
-api.interceptors.request.use(
-  (config) => {
-
-    console.log(
-      '[API REQUEST]',
-      config.method?.toUpperCase(),
-      `${config.baseURL}${config.url}`
-    )
-
-    return config
-  },
-
-  (error) => {
-
-    console.error(
-      '[API REQUEST ERROR]',
-      error
-    )
-
-    return Promise.reject(error)
-  }
-)
-
-/**
- * RESPONSE LOG
- */
-api.interceptors.response.use(
-  (response) => {
-
-    console.log(
-      '[API RESPONSE]',
-      response.status,
-      response.config.url
-    )
-
-    console.log(
-      '[API RESPONSE DATA]',
-      response.data
-    )
-
-    return response
-  },
-
-  (error) => {
-
-    console.error(
-      '=============================='
-    )
-
-    console.error(
-      '[API ERROR]'
-    )
+    console.error('[AUTH] Gagal mengambil CSRF cookie')
 
     console.error(
       'STATUS:',
@@ -140,9 +69,78 @@ api.interceptors.response.use(
       error?.message
     )
 
-    console.error(
-      '=============================='
+    throw error
+  }
+}
+
+/**
+ * REQUEST LOG
+ */
+api.interceptors.request.use(
+  (config) => {
+    console.log(
+      '[API REQUEST]',
+      config.method?.toUpperCase(),
+      `${config.baseURL}${config.url}`
     )
+
+    return config
+  },
+
+  (error) => {
+    console.error(
+      '[API REQUEST ERROR]',
+      error
+    )
+
+    return Promise.reject(error)
+  }
+)
+
+/**
+ * RESPONSE LOG
+ */
+api.interceptors.response.use(
+  (response) => {
+    console.log(
+      '[API RESPONSE]',
+      response.status,
+      response.config.url
+    )
+
+    console.log(
+      '[API RESPONSE DATA]',
+      response.data
+    )
+
+    return response
+  },
+
+  (error) => {
+    console.error('==============================')
+    console.error('[API ERROR]')
+
+    console.error(
+      'STATUS:',
+      error?.response?.status
+    )
+
+    console.error(
+      'URL:',
+      error?.config?.url
+    )
+
+    console.error(
+      'DATA:',
+      error?.response?.data
+    )
+
+    console.error(
+      'MESSAGE:',
+      error?.message
+    )
+
+    console.error('==============================')
 
     return Promise.reject(error)
   }
