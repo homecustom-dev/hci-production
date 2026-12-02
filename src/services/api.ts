@@ -78,10 +78,32 @@ export async function getCsrfCookie() {
  */
 api.interceptors.request.use(
   (config) => {
+
+    /**
+     * Jika request menggunakan FormData,
+     * jangan paksa Content-Type application/json.
+     *
+     * Browser/Axios akan otomatis membuat:
+     * multipart/form-data; boundary=....
+     */
+    if (config.data instanceof FormData) {
+      if (config.headers) {
+        delete config.headers['Content-Type']
+        delete config.headers['content-type']
+      }
+    }
+
     console.log(
       '[API REQUEST]',
       config.method?.toUpperCase(),
       `${config.baseURL}${config.url}`
+    )
+
+    console.log(
+      '[API REQUEST DATA TYPE]',
+      config.data instanceof FormData
+        ? 'FormData'
+        : typeof config.data
     )
 
     return config
