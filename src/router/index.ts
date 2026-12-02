@@ -211,6 +211,7 @@ const routes = [
 
       // =================================================
       // DESAIN
+      // ADMIN EDITING
       // =================================================
 
       {
@@ -220,7 +221,7 @@ const routes = [
           import('@/views/design/DesignQueueView.vue'),
 
         meta: {
-          permission: 'sales.view',
+          permission: 'design.view',
         },
       },
 
@@ -232,7 +233,7 @@ const routes = [
           import('@/views/design/DesignProcessView.vue'),
 
         meta: {
-          permission: 'sales.view',
+          permission: 'design.update',
         },
       },
 
@@ -244,7 +245,7 @@ const routes = [
           import('@/views/design/DesignResultView.vue'),
 
         meta: {
-          permission: 'sales.view',
+          permission: 'design.view',
         },
       },
 
@@ -261,21 +262,26 @@ const routes = [
 
         meta: {
           requiresAuth: true,
-          permission: 'sales.update',
+          permission: 'design.update',
         },
       },
 
-{
-  path: '/design/kipas/:id',
-  name: 'design-kipas',
-  component: () =>
-    import('@/views/design/KipasDesignView.vue'),
 
-  meta: {
-    requiresAuth: true,
-    permission: 'sales.update',
-  },
-},
+      // =================================================
+      // DESIGN KIPAS
+      // =================================================
+
+      {
+        path: '/design/kipas/:id',
+        name: 'design-kipas',
+        component: () =>
+          import('@/views/design/KipasDesignView.vue'),
+
+        meta: {
+          requiresAuth: true,
+          permission: 'design.update',
+        },
+      },
 
 
       // =================================================
@@ -290,13 +296,14 @@ const routes = [
 
         meta: {
           requiresAuth: true,
-          permission: 'sales.update',
+          permission: 'design.update',
         },
       },
 
 
       // =================================================
       // PRODUKSI
+      // ADMIN PRINTING
       // =================================================
 
       {
@@ -306,7 +313,7 @@ const routes = [
           import('@/views/production/ProductionQueueView.vue'),
 
         meta: {
-          permission: 'sales.view',
+          permission: 'production.view',
         },
       },
 
@@ -318,7 +325,7 @@ const routes = [
           import('@/views/production/ProductionProcessView.vue'),
 
         meta: {
-          permission: 'sales.update',
+          permission: 'production.update',
         },
       },
 
@@ -330,23 +337,7 @@ const routes = [
           import('@/views/production/ProductionCompletedView.vue'),
 
         meta: {
-          permission: 'sales.view',
-        },
-      },
-
-
-      // =================================================
-      // LAPORAN
-      // =================================================
-
-      {
-        path: 'reports',
-        name: 'reports',
-        component: () =>
-          import('@/views/reports/ReportsView.vue'),
-
-        meta: {
-          permission: 'reports.view',
+          permission: 'production.view',
         },
       },
 
@@ -355,6 +346,10 @@ const routes = [
 
 ]
 
+
+// =====================================================
+// ROUTER
+// =====================================================
 
 const router = createRouter({
 

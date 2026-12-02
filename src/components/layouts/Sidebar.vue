@@ -90,6 +90,11 @@ const canMasterProduct = computed(() => {
   return can('inventory.view')
 })
 
+
+// =====================================================
+// ORDER
+// =====================================================
+
 const canOrder = computed(() => {
   return can('sales.view')
 })
@@ -99,35 +104,33 @@ const canImportOrders = computed(() => {
 })
 
 const canImportResi = computed(() => {
-  return can('sales.update')
+  return can('sales.view')
 })
+
+
+// =====================================================
+// DESIGN / ADMIN EDITING
+// =====================================================
 
 const canDesign = computed(() => {
-  return (
-    can('sales.view') &&
-    (
-      auth.hasRole('admin_editing') ||
-      auth.hasRole('owner')
-    )
-  )
+  return can('design.view')
 })
 
+const canDesignProcess = computed(() => {
+  return can('design.update')
+})
+
+
+// =====================================================
+// PRODUCTION / ADMIN PRINTING
+// =====================================================
+
 const canProduction = computed(() => {
-  return (
-    can('sales.view') &&
-    !auth.hasRole('admin_editing')
-  )
+  return can('production.view')
 })
 
 const canProductionProcess = computed(() => {
-  return (
-    can('sales.update') &&
-    !auth.hasRole('admin_editing')
-  )
-})
-
-const canReports = computed(() => {
-  return can('reports.view')
+  return can('production.update')
 })
 
 
@@ -593,6 +596,8 @@ const handleLogout = async () => {
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
 
+          <!-- IMPORT PESANAN -->
+
           <button
             v-if="canImportOrders"
             type="button"
@@ -613,6 +618,8 @@ const handleLogout = async () => {
 
           </button>
 
+
+          <!-- IMPORT RESI -->
 
           <button
             v-if="canImportResi"
@@ -635,6 +642,8 @@ const handleLogout = async () => {
           </button>
 
 
+          <!-- SEMUA PESANAN -->
+
           <button
             v-if="can('sales.view')"
             type="button"
@@ -656,6 +665,8 @@ const handleLogout = async () => {
           </button>
 
 
+          <!-- MENUNGGU DESAIN -->
+
           <button
             v-if="can('sales.view')"
             type="button"
@@ -676,6 +687,8 @@ const handleLogout = async () => {
 
           </button>
 
+
+          <!-- MENUNGGU PRODUKSI -->
 
           <button
             v-if="can('sales.view')"
@@ -703,7 +716,7 @@ const handleLogout = async () => {
 
 
       <!-- ================================================= -->
-      <!-- STUDIO DESIGN -->
+      <!-- STUDIO DESIGN / ADMIN EDITING -->
       <!-- ================================================= -->
 
       <div
@@ -776,8 +789,10 @@ const handleLogout = async () => {
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
 
+          <!-- ANTRIAN DESAIN -->
+
           <button
-            v-if="can('sales.view')"
+            v-if="can('design.view')"
             type="button"
             class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
             :class="
@@ -797,8 +812,10 @@ const handleLogout = async () => {
           </button>
 
 
+          <!-- PROSES DESAIN -->
+
           <button
-            v-if="can('sales.update')"
+            v-if="canDesignProcess"
             type="button"
             class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
             :class="
@@ -818,8 +835,10 @@ const handleLogout = async () => {
           </button>
 
 
+          <!-- SELESAI DESAIN -->
+
           <button
-            v-if="can('sales.view')"
+            v-if="can('design.view')"
             type="button"
             class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
             :class="
@@ -844,7 +863,7 @@ const handleLogout = async () => {
 
 
       <!-- ================================================= -->
-      <!-- PRODUKSI -->
+      <!-- PRODUKSI / ADMIN PRINTING -->
       <!-- ================================================= -->
 
       <div
@@ -917,8 +936,10 @@ const handleLogout = async () => {
           class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
         >
 
+          <!-- ANTRIAN PRODUKSI -->
+
           <button
-            v-if="can('sales.view')"
+            v-if="can('production.view')"
             type="button"
             class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
             :class="
@@ -937,6 +958,8 @@ const handleLogout = async () => {
 
           </button>
 
+
+          <!-- PROSES PRODUKSI -->
 
           <button
             v-if="canProductionProcess"
@@ -959,8 +982,10 @@ const handleLogout = async () => {
           </button>
 
 
+          <!-- SELESAI PRODUKSI -->
+
           <button
-            v-if="can('sales.view')"
+            v-if="can('production.view')"
             type="button"
             class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
             :class="
@@ -982,38 +1007,6 @@ const handleLogout = async () => {
         </div>
 
       </div>
-
-
-      <!-- ================================================= -->
-      <!-- LAPORAN PRODUKSI -->
-      <!-- ================================================= -->
-
-      <button
-        v-if="canReports"
-        type="button"
-        class="mt-2 flex w-full items-center rounded-lg transition"
-        :class="[
-          isActive('/reports')
-            ? 'bg-slate-900 text-white'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-
-          open
-            ? 'gap-3 px-3 py-2.5'
-            : 'justify-center px-2 py-3'
-        ]"
-        @click="go('/reports')"
-      >
-
-        <BarChart3 :size="20" />
-
-        <span
-          v-if="open"
-          class="text-sm font-medium"
-        >
-          Laporan Produksi
-        </span>
-
-      </button>
 
     </nav>
 
