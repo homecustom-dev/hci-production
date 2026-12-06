@@ -114,6 +114,14 @@ const orders = ref<BackendOrder[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 
+// Aksi cepat dari halaman daftar order.
+const actionTarget = ref<ProductionRow | null>(null)
+const actionType = ref<'cancel' | 'external_complete' | null>(null)
+const actionReason = ref('customer_membatalkan')
+const actionNote = ref('')
+const actionLoading = ref(false)
+const actionError = ref('')
+
 /* -------------------------------------------------------------------------- */
 /* PAGE TITLE AND ROUTE STATUS                                                */
 /* -------------------------------------------------------------------------- */
@@ -797,6 +805,63 @@ function openDetail(row: ProductionRow) {
   router.push(`/orders/${row.orderId}`)
 }
 
+function openRowAction(row: ProductionRow, type: 'cancel' | 'external_complete') {
+  actionTarget.value = row
+  actionType.value = type
+  actionReason.value = 'customer_membatalkan'
+  actionNote.value = ''
+  actionError.value = ''
+}
+
+function closeRowAction() {
+  if (actionLoading.value) return
+  actionTarget.value = null
+  actionType.value = null
+  actionError.value = ''
+}
+
+async function submitRowAction() {
+  const row = actionTarget.value
+  const type = actionType.value
+
+  if (!row || !type || actionLoading.value) return
+
+  actionLoading.value = true
+  actionError.value = ''
+
+  try {
+    if (type === 'cancel') {
+      // Endpoint pembatalan bekerja pada level ORDER, bukan satu item.
+      await api.post(`/ecommerce/orders/${row.orderId}/cancel`, {
+        reason: actionReason.value,
+        note: actionNote.value.trim() || null,
+      })
+    } else {
+      if (!row.itemId) {
+        throw new Error('ID item tidak tersedia. Item lama ini tidak dapat diperbarui dari halaman ini.')
+      }
+
+      // Tandai hanya item ini selesai; order akan dihitung ulang oleh backend.
+      await api.patch(
+        `/ecommerce/orders/${row.orderId}/items/${row.itemId}/production-status`,
+        { production_status: 'selesai' },
+      )
+    }
+
+    actionTarget.value = null
+    actionType.value = null
+    await loadOrders()
+  } catch (error: any) {
+    console.error('[ORDER ACTION] Gagal menjalankan aksi:', error)
+    actionError.value =
+      error?.response?.data?.message ||
+      error?.message ||
+      'Aksi gagal diproses. Silakan coba lagi.'
+  } finally {
+    actionLoading.value = false
+  }
+}
+
 async function refreshOrders() {
   await loadOrders()
 }
@@ -1433,14 +1498,36 @@ onMounted(() => {
               <!-- ACTION -->
               <td class="px-5 py-5 text-center">
 
-                <button
-                  type="button"
-                  @click="openDetail(row)"
-                  class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-                >
-                  <Eye :size="15" />
-                  Detail
-                </button>
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    @click="openDetail(row)"
+                    class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                  >
+                    <Eye :size="15" />
+                    
+                  </button>
+
+                  <button
+                    v-if="row.status !== 'Selesai' && row.status !== 'Dibatalkan' && row.itemId"
+                    type="button"
+                    @click="openRowAction(row, 'external_complete')"
+                    class="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                  >
+                    <CheckCircle2 :size="15" />
+                    
+                  </button>
+
+                  <button
+                    v-if="row.status !== 'Selesai' && row.status !== 'Dibatalkan'"
+                    type="button"
+                    @click="openRowAction(row, 'cancel')"
+                    class="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                  >
+                    <XCircle :size="15" />
+                    
+                  </button>
+                </div>
 
               </td>
 
@@ -1489,4 +1576,112 @@ onMounted(() => {
     </div>
 
   </div>
+ 
+    <!-- MODAL AKSI ORDER -->
+    <Teleport to="body">
+      <div
+        v-if="actionTarget && actionType"
+        class="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/50 p-4"
+        @click.self="closeRowAction"
+      >
+        <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900">
+                {{ actionType === 'cancel' ? 'Batalkan Order' : 'Konfirmasi Pekerjaan Selesai' }}
+              </h2>
+              <p class="mt-1 text-sm text-slate-500">
+                {{ actionTarget.orderNumber }} · {{ actionTarget.product }}
+              </p>
+            </div>
+            <button
+              type="button"
+              :disabled="actionLoading"
+              @click="closeRowAction"
+              class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+            >
+              <XCircle :size="20" />
+            </button>
+          </div>
+
+          <div
+            v-if="actionType === 'cancel'"
+            class="mt-5 space-y-4"
+          >
+            <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              Pembatalan berlaku untuk seluruh order {{ actionTarget.orderNumber }}, termasuk semua item di dalamnya.
+            </div>
+
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-slate-700">Alasan pembatalan</label>
+              <select
+                v-model="actionReason"
+                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-slate-400"
+              >
+                <option value="customer_membatalkan">Customer membatalkan</option>
+                <option value="tidak_dibayar">Tidak dibayar</option>
+                <option value="salah_order">Salah order</option>
+                <option value="stok_tidak_tersedia">Stok tidak tersedia</option>
+                <option value="marketplace_membatalkan">Marketplace membatalkan</option>
+                <option value="duplikat_order">Duplikat order</option>
+                <option value="lainnya">Lainnya</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="mb-2 block text-sm font-semibold text-slate-700">Catatan (opsional)</label>
+              <textarea
+                v-model="actionNote"
+                rows="3"
+                maxlength="1000"
+                placeholder="Tambahkan keterangan pembatalan..."
+                class="w-full resize-y rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-slate-400"
+              />
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"
+          >
+            Tandai item ini sebagai <strong>Selesai</strong> karena sudah dikerjakan di luar aplikasi. Status item akan diperbarui dan tidak perlu diproses lagi di halaman produksi.
+          </div>
+
+          <div
+            v-if="actionError"
+            class="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {{ actionError }}
+          </div>
+
+          <div class="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              :disabled="actionLoading"
+              @click="closeRowAction"
+              class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Kembali
+            </button>
+            <button
+              type="button"
+              :disabled="actionLoading"
+              @click="submitRowAction"
+              :class="[
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60',
+                actionType === 'cancel' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700',
+              ]"
+            >
+              <RefreshCw v-if="actionLoading" :size="15" class="animate-spin" />
+              <template v-else>
+                <XCircle v-if="actionType === 'cancel'" :size="15" />
+                <CheckCircle2 v-else :size="15" />
+              </template>
+              {{ actionLoading ? 'Menyimpan...' : actionType === 'cancel' ? 'Ya, Batalkan Order' : 'Ya, Tandai Selesai' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
 </template>
