@@ -1094,6 +1094,8 @@ function disableProductionPrintMode() {
 }
 
 function handleAfterPrint() {
+  showPrintPreview.value = false
+  shippingPdfPages.value = []
   disableProductionPrintMode()
 }
 

@@ -139,6 +139,7 @@ interface CompletedRow {
   productionStatus: string
 
   orderDate: string
+  orderDateRaw: string
 
   courier: string
   resi: string
@@ -151,6 +152,8 @@ interface CompletedRow {
 const router = useRouter()
 
 const search = ref('')
+const dateFrom = ref('')
+const dateTo = ref('')
 const orders = ref<BackendOrder[]>([])
 
 const loading = ref(false)
@@ -214,6 +217,24 @@ function formatMarketplace(
     default:
       return marketplace
   }
+}
+
+function getDateInputValue(date?: string | null): string {
+  if (!date) return ''
+
+  // API ISO timestamps start with YYYY-MM-DD; preserve the server's calendar date.
+  const value = String(date)
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return value.slice(0, 10)
+  }
+
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+
+  const year = parsed.getFullYear()
+  const month = String(parsed.getMonth() + 1).padStart(2, '0')
+  const day = String(parsed.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function formatDate(
@@ -410,12 +431,14 @@ const completedRows =
         continue
       }
 
-      const orderDate =
-        formatDate(
-          order.ordered_at ||
-            order.imported_at ||
-            order.created_at,
-        )
+      const rawOrderDate =
+        order.ordered_at ||
+        order.imported_at ||
+        order.created_at ||
+        ''
+
+      const orderDate = formatDate(rawOrderDate)
+      const orderDateRaw = getDateInputValue(rawOrderDate)
 
       finishedItems.forEach(
         (
@@ -495,6 +518,7 @@ const completedRows =
               '',
 
             orderDate,
+            orderDateRaw,
 
             courier:
               order.courier ||
@@ -522,63 +546,29 @@ const filteredRows =
         .trim()
         .toLowerCase()
 
-    if (!keyword) {
-      return completedRows.value
-    }
+    return completedRows.value.filter((row) => {
+      const matchesKeyword =
+        !keyword ||
+        row.orderNumber.toLowerCase().includes(keyword) ||
+        row.product.toLowerCase().includes(keyword) ||
+        row.productSku.toLowerCase().includes(keyword) ||
+        row.productCategory.toLowerCase().includes(keyword) ||
+        row.customer.toLowerCase().includes(keyword) ||
+        row.storeName.toLowerCase().includes(keyword) ||
+        row.marketplace.toLowerCase().includes(keyword) ||
+        row.resi.toLowerCase().includes(keyword)
 
-    return completedRows.value.filter(
-      (row) => {
-        return (
-          row.orderNumber
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
+      // YYYY-MM-DD dapat dibandingkan secara leksikografis untuk rentang tanggal.
+      const matchesFrom =
+        !dateFrom.value ||
+        (!!row.orderDateRaw && row.orderDateRaw >= dateFrom.value)
 
-          row.product
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
+      const matchesTo =
+        !dateTo.value ||
+        (!!row.orderDateRaw && row.orderDateRaw <= dateTo.value)
 
-          row.productSku
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
-
-          row.productCategory
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
-
-          row.customer
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
-
-          row.storeName
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
-
-          row.marketplace
-            .toLowerCase()
-            .includes(
-              keyword,
-            ) ||
-
-          row.resi
-            .toLowerCase()
-            .includes(
-              keyword,
-            )
-        )
-      },
-    )
+      return matchesKeyword && matchesFrom && matchesTo
+    })
   })
 
 /* -------------------------------------------------------------------------- */
@@ -1045,20 +1035,54 @@ onMounted(() => {
     <div
       class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
     >
-      <div
-        class="relative"
-      >
-        <Search
-          :size="19"
-          class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-        />
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_190px_190px_auto] md:items-end">
+        <div class="relative">
+          <label class="mb-2 block text-xs font-semibold text-slate-600">
+            Cari data
+          </label>
+          <Search
+            :size="19"
+            class="absolute left-4 top-[42px] -translate-y-1/2 text-slate-400"
+          />
+          <input
+            v-model="search"
+            type="text"
+            placeholder="Nomor order, toko, produk, SKU, customer, atau resi..."
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
+          />
+        </div>
 
-        <input
-          v-model="search"
-          type="text"
-          placeholder="Cari nomor order, toko, produk, SKU, customer, atau resi..."
-          class="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
-        />
+        <div>
+          <label class="mb-2 block text-xs font-semibold text-slate-600">
+            Dari tanggal
+          </label>
+          <input
+            v-model="dateFrom"
+            type="date"
+            :max="dateTo || undefined"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
+          />
+        </div>
+
+        <div>
+          <label class="mb-2 block text-xs font-semibold text-slate-600">
+            Sampai tanggal
+          </label>
+          <input
+            v-model="dateTo"
+            type="date"
+            :min="dateFrom || undefined"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
+          />
+        </div>
+
+        <button
+          type="button"
+          @click="() => { dateFrom = ''; dateTo = ''; search = '' }"
+          class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+        >
+          Reset Filter
+        </button>
       </div>
     </div>
 
