@@ -134,6 +134,8 @@ interface ProductionItem {
   status: string
   designs: DesignPreview[]
   loadingDesigns: boolean
+  designsLoaded: boolean
+  showDesigns: boolean
   completing: boolean
 }
 
@@ -226,26 +228,6 @@ function positiveNumber(...values: Array<number | string | null | undefined>): n
     if (Number.isFinite(number) && number > 0) return number
   }
   return 0
-}
-
-/** Jalankan pemuatan desain dengan batas paralel agar browser/API tidak dibanjiri request. */
-async function runWithConcurrency<T>(
-  entries: T[],
-  limit: number,
-  worker: (entry: T) => Promise<void>,
-): Promise<void> {
-  let nextIndex = 0
-  const workerCount = Math.min(Math.max(1, limit), entries.length)
-
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (nextIndex < entries.length) {
-        const currentIndex = nextIndex
-        nextIndex += 1
-        await worker(entries[currentIndex])
-      }
-    }),
-  )
 }
 
 function getDesignSize(group: DesignGroupApi, productName = '', categoryName = ''): { width: number; height: number; known: boolean } {
@@ -810,7 +792,9 @@ async function loadOrders() {
         notes: item.notes || '',
         status: item.production_status || order.production_status || 'proses_produksi',
         designs: [],
-        loadingDesigns: true,
+        loadingDesigns: false,
+        designsLoaded: false,
+        showDesigns: false,
         completing: false,
       }
     }).filter((item) => item.orderId > 0 && item.itemId > 0)
@@ -834,43 +818,47 @@ async function loadOrders() {
 }
 
 /**
- * Muat preview hanya untuk item yang sedang terlihat pada halaman aktif.
- * Maksimal 3 item diproses bersamaan agar request gambar tidak membebani browser.
+ * Desain baru diambil ketika pengguna meminta untuk melihat atau mencetak.
+ * Ini menghindari request gambar otomatis saat halaman produksi dibuka.
  */
-async function loadVisibleDesigns(visibleItems: ProductionItem[]) {
-  const pendingItems = visibleItems.filter(
-    (item) => item.loadingDesigns && item.designs.length === 0,
-  )
+async function ensureItemDesignsLoaded(item: ProductionItem, force = false): Promise<boolean> {
+  if (item.loadingDesigns) return false
+  if (item.designsLoaded && !force) return item.designs.length > 0 && item.designs.every((design) => !design.imageError && Boolean(design.imageUrl))
 
-  await runWithConcurrency(pendingItems, 3, async (item) => {
-    try {
-      item.designs = await loadDesignPreviews(
-        item.orderId,
-        item.itemId,
-        item.product,
-        item.category,
-        item.sku,
-      )
-    } catch (error) {
-      console.warn(
-        '[PRODUCTION PROCESS] Tidak dapat mengambil desain untuk item:',
-        item.key,
-        error,
-      )
-    } finally {
-      item.loadingDesigns = false
-    }
-  })
+  item.loadingDesigns = true
+  try {
+    item.designs = await loadDesignPreviews(
+      item.orderId,
+      item.itemId,
+      item.product,
+      item.category,
+      item.sku,
+    )
+    item.designsLoaded = true
+    return item.designs.length > 0 && item.designs.every((design) => !design.imageError && Boolean(design.imageUrl))
+  } catch (error) {
+    console.warn('[PRODUCTION PROCESS] Tidak dapat mengambil desain untuk item:', item.key, error)
+    item.designsLoaded = false
+    actionError.value = 'Gagal memuat desain. Silakan coba lihat desain kembali.'
+    return false
+  } finally {
+    item.loadingDesigns = false
+  }
 }
 
-// Ketika halaman atau hasil pencarian berubah, muat preview untuk baris yang tampil saja.
-watch(
-  paginatedItems,
-  (visibleItems) => {
-    void loadVisibleDesigns(visibleItems)
-  },
-  { immediate: true },
-)
+async function toggleDesigns(item: ProductionItem) {
+  actionError.value = ''
+  if (item.showDesigns) {
+    item.showDesigns = false
+    return
+  }
+
+  const hasFailedImage = item.designs.some((design) => design.imageError || !design.imageUrl)
+  if (!item.designsLoaded || hasFailedImage) {
+    await ensureItemDesignsLoaded(item, hasFailedImage)
+  }
+  item.showDesigns = true
+}
 
 /* -------------------------------------------------------------------------- */
 /* ACTIONS                                                                    */
@@ -1115,11 +1103,18 @@ async function openPrintPreview(targetItems: ProductionItem[], mode: 'normal' | 
     printError.value = mode === 'normal' ? 'Item ini belum dapat dicetak.' : 'Pilih minimal satu item untuk cetak gabungan.'
     return
   }
-  if (targetItems.some((item) => item.loadingDesigns)) {
-    printError.value = 'Gambar desain masih dimuat. Tunggu sampai proses pemuatan selesai.'
-    return
+  // Saat cetak diminta, muat desain yang belum pernah dibuka.
+  for (const item of targetItems) {
+    const hasFailedImage = item.designs.some((design) => design.imageError || !design.imageUrl)
+    if (!item.designsLoaded || hasFailedImage) {
+      const loaded = await ensureItemDesignsLoaded(item, hasFailedImage)
+      if (!loaded) {
+        printError.value = `Gambar desain untuk ${item.orderNumber} gagal dimuat. Coba lihat desain untuk memuat ulang.`
+        return
+      }
+    }
   }
-  if (targetItems.some((item) => item.designs.length === 0)) {
+  if (targetItems.some((item) => item.loadingDesigns || item.designs.length === 0)) {
     printError.value = 'Salah satu item yang dipilih belum memiliki gambar desain.'
     return
   }
@@ -1339,27 +1334,36 @@ onUnmounted(() => {
                 <span class="ml-1 text-xs text-slate-500">PCS</span>
               </td>
               <td class="px-5 py-4">
-                <div v-if="item.loadingDesigns" class="flex items-center gap-2 text-xs text-slate-400">
-                  <RefreshCw :size="13" class="animate-spin" /> Memuat desain
-                </div>
-                <div v-else-if="item.designs.length" class="flex items-center gap-2">
-                  <div v-for="design in item.designs.slice(0, 4)" :key="design.id" class="group relative">
-                    <img
-                      v-if="design.imageUrl && !design.imageError"
-                      :src="design.imageUrl"
-                      :alt="`Desain ${design.designNumber}`"
-                      loading="lazy"
-                      decoding="async"
-                      class="h-12 w-12 rounded-lg border border-slate-200 bg-white object-contain p-1"
-                    />
-                    <div v-else class="flex h-12 w-12 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500">
-                      <ImageIcon :size="16" />
+                <div class="flex flex-col items-start gap-2">
+                  <button
+                    type="button"
+                    @click="toggleDesigns(item)"
+                    :disabled="item.loadingDesigns"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <RefreshCw v-if="item.loadingDesigns" :size="13" class="animate-spin" />
+                    <Eye v-else :size="13" />
+                    {{ item.loadingDesigns ? 'Memuat...' : item.showDesigns ? 'Tutup Desain' : 'Lihat Desain' }}
+                  </button>
+                  <div v-if="item.showDesigns && item.designs.length" class="flex flex-wrap items-center gap-2">
+                    <div v-for="design in item.designs.slice(0, 4)" :key="design.id" class="group relative">
+                      <img
+                        v-if="design.imageUrl && !design.imageError"
+                        :src="design.imageUrl"
+                        :alt="`Desain ${design.designNumber}`"
+                        loading="lazy"
+                        decoding="async"
+                        class="h-12 w-12 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                      />
+                      <div v-else class="flex h-12 w-12 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500">
+                        <ImageIcon :size="16" />
+                      </div>
+                      <span class="absolute -bottom-1 -right-1 rounded bg-slate-900 px-1 text-[9px] font-semibold text-white">{{ design.designQty }}x</span>
                     </div>
-                    <span class="absolute -bottom-1 -right-1 rounded bg-slate-900 px-1 text-[9px] font-semibold text-white">{{ design.designQty }}x</span>
+                    <span v-if="item.designs.length > 4" class="text-xs font-semibold text-slate-500">+{{ item.designs.length - 4 }}</span>
                   </div>
-                  <span v-if="item.designs.length > 4" class="text-xs font-semibold text-slate-500">+{{ item.designs.length - 4 }}</span>
+                  <span v-else-if="item.showDesigns && item.designsLoaded" class="text-xs text-slate-400">Desain tidak tersedia</span>
                 </div>
-                <span v-else class="text-xs text-slate-400">Desain tidak tersedia</span>
               </td>
               <td class="px-5 py-4">
                 <p class="inline-flex items-center gap-1.5 font-medium text-slate-800"><Store :size="13" class="text-slate-400" />{{ item.storeName }}</p>
@@ -1376,7 +1380,7 @@ onUnmounted(() => {
               </td>
               <td class="px-5 py-4 text-right">
                 <div class="flex justify-end gap-2">
-                  <button type="button" @click="openNormalPrint(item)" :disabled="item.loadingDesigns || item.designs.length === 0" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="button" @click="openNormalPrint(item)" :disabled="item.loadingDesigns" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
                     <Printer :size="13" /> Cetak Normal
                   </button>
                   <button type="button" @click="openDetail(item.orderId)" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
