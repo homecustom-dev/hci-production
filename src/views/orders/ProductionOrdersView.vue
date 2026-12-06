@@ -633,7 +633,7 @@ async function loadOrders() {
       '/ecommerce/orders',
       {
         params: {
-          per_page: 100,
+          per_page: 300,
         },
       },
     )
