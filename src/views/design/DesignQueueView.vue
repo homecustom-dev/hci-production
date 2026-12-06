@@ -592,7 +592,7 @@ onMounted(loadQueue)
               </td>
 
               <td class="px-5 py-4 align-top">
-                <p class="max-w-xs font-semibold text-slate-800">{{ row.product }}</p>
+                <p class="truncate max-w-xs font-semibold text-slate-800">{{ row.product }}</p>
                 <p class="mt-1 text-xs text-slate-500">SKU: {{ row.sku }}</p>
                 <p class="mt-1 text-xs text-slate-400">Kategori: {{ row.category }}</p>
               </td>

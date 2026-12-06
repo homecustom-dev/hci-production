@@ -325,9 +325,13 @@ const processRows = computed<ProcessRow[]>(() => {
        * item.design_status, karena satu order bisa memiliki banyak item
        * dengan status desain berbeda.
        */
-      if (!isDesignProcessStatus(item.design_status)) {
-        return
-      }
+if (
+  !isDesignProcessStatus(
+    item.design_status || order.design_status
+  )
+) {
+  return
+}
 
       /*
        * Kalau item sudah masuk proses produksi atau selesai,

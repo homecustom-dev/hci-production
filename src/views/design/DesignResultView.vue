@@ -1,21 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
   RefreshCw,
-  Palette,
-  CheckCircle2,
-  Package,
-  Store,
-  UserRound,
-  ExternalLink,
-  Image as ImageIcon,
-  X,
-  Layers3,
-  CalendarDays,
   AlertCircle,
-  Ruler,
 } from 'lucide-vue-next'
 import api from '@/services/api'
 
@@ -74,22 +63,6 @@ interface BackendOrder {
   ecommerce_order_items?: BackendOrderItem[] | { data?: BackendOrderItem[] } | null
 }
 
-interface DesignGroupApi {
-  id: number | string
-  design_number?: number | string | null
-  design_qty?: number | string | null
-  pin_size_mm?: number | string | null
-  design_data?: Record<string, any> | null
-  status?: string | null
-  saved_at?: string | null
-  image_endpoint?: string | null
-}
-
-interface DesignGroupView extends DesignGroupApi {
-  imageUrl: string
-  imageError: boolean
-}
-
 interface DesignItemView {
   key: string
   orderId: number
@@ -107,7 +80,7 @@ interface DesignItemView {
   productionLabel: string
   orderDate: string
   notes: string
-  groups: DesignGroupView[]
+  designGroupCount: number
   assignedQty: number
   isFinalized: boolean
 }
@@ -122,9 +95,6 @@ const statusFilter = ref('Semua')
 const items = ref<DesignItemView[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
-const selectedImage = ref('')
-const selectedImageTitle = ref('')
-const imageUrls = new Set<string>()
 
 /* -------------------------------------------------------------------------- */
 /* HELPERS                                                                    */
@@ -261,23 +231,6 @@ function extractDesignPayload(responseData: any): any {
   return responseData?.data?.data ?? responseData?.data ?? responseData
 }
 
-function getImageEndpoint(group: DesignGroupApi, orderId: number, itemId: number): string {
-  const endpoint =
-    group.image_endpoint ||
-    `/ecommerce/orders/${orderId}/items/${itemId}/designs/${group.id}/image`
-
-  // Axios sudah memakai baseURL .../api. Hindari path /api/api jika API
-  // mengirim image_endpoint dalam bentuk /api/ecommerce/... .
-  if (/^https?:\/\//i.test(endpoint)) return endpoint
-  if (endpoint.startsWith('/api/')) return endpoint.slice(4)
-  return endpoint
-}
-
-function revokeImageUrls() {
-  imageUrls.forEach((url) => URL.revokeObjectURL(url))
-  imageUrls.clear()
-}
-
 /* -------------------------------------------------------------------------- */
 /* COMPUTED                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -304,7 +257,7 @@ const filteredItems = computed(() => {
 
 const totalItems = computed(() => items.value.length)
 const totalDesignGroups = computed(() =>
-  items.value.reduce((total, item) => total + item.groups.length, 0),
+  items.value.reduce((total, item) => total + item.designGroupCount, 0),
 )
 const totalPcs = computed(() => items.value.reduce((total, item) => total + item.qty, 0))
 const readyProductionCount = computed(
@@ -323,38 +276,19 @@ async function loadItemDesigns(order: BackendOrder, item: BackendOrderItem): Pro
 
   const response = await api.get(`/ecommerce/orders/${orderId}/items/${itemId}/designs`)
   const payload = extractDesignPayload(response.data)
-  const rawGroups: DesignGroupApi[] = Array.isArray(payload?.groups) ? payload.groups : []
+  const groups = Array.isArray(payload?.groups) ? payload.groups : []
 
-  // Hanya hasil desain final yang ditampilkan di halaman ini.
-  const finalized = Boolean(payload?.is_finalized) || isDesignCompleted(payload?.design_status) || isDesignCompleted(item.design_status)
-  if (!finalized || rawGroups.length === 0) return null
+  const finalized =
+    Boolean(payload?.is_finalized) ||
+    isDesignCompleted(payload?.design_status) ||
+    isDesignCompleted(item.design_status)
 
-  const groups = await Promise.all(
-    rawGroups.map(async (group): Promise<DesignGroupView> => {
-      try {
-        const imageResponse = await api.get(getImageEndpoint(group, orderId, itemId), {
-          responseType: 'blob',
-        })
-        const imageUrl = URL.createObjectURL(imageResponse.data)
-        imageUrls.add(imageUrl)
+  if (!finalized) return null
 
-        return {
-          ...group,
-          imageUrl,
-          imageError: false,
-        }
-      } catch (error) {
-        console.warn('[DESIGN RESULT] Gagal memuat gambar desain:', error)
-        return {
-          ...group,
-          imageUrl: '',
-          imageError: true,
-        }
-      }
-    }),
-  )
+  const assignedQty =
+    toNumber(payload?.assigned_qty) ||
+    groups.reduce((sum: number, group: any) => sum + toNumber(group.design_qty), 0)
 
-  const assignedQty = toNumber(payload?.assigned_qty) || groups.reduce((sum, group) => sum + toNumber(group.design_qty), 0)
   const productionStatus = item.production_status || order.production_status || 'menunggu_produksi'
 
   return {
@@ -374,7 +308,7 @@ async function loadItemDesigns(order: BackendOrder, item: BackendOrderItem): Pro
     productionLabel: getProductionLabel(productionStatus),
     orderDate: formatDate(order.ordered_at || order.imported_at || order.created_at),
     notes: item.notes || '',
-    groups,
+    designGroupCount: groups.length,
     assignedQty,
     isFinalized: finalized,
   }
@@ -387,8 +321,6 @@ async function loadItemDesigns(order: BackendOrder, item: BackendOrderItem): Pro
 async function loadResults() {
   loading.value = true
   errorMessage.value = ''
-  selectedImage.value = ''
-  revokeImageUrls()
 
   try {
     const response = await api.get('/ecommerce/orders', {
@@ -461,329 +393,152 @@ function openOrder(item: DesignItemView) {
   router.push(`/orders/${item.orderId}`)
 }
 
-function previewImage(group: DesignGroupView, productName: string) {
-  if (!group.imageUrl) return
-  selectedImage.value = group.imageUrl
-  selectedImageTitle.value = `${productName} - Desain ${group.design_number ?? '-'}`
-}
-
-function closePreview() {
-  selectedImage.value = ''
-  selectedImageTitle.value = ''
-}
-
 onMounted(loadResults)
-onUnmounted(() => {
-  revokeImageUrls()
-})
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-5">
     <!-- HEADER -->
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex items-center gap-3">
-        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 text-white">
-          <CheckCircle2 :size="21" />
-        </div>
-        <div>
-          <h1 class="text-2xl font-bold tracking-tight text-slate-900">Hasil Desain</h1>
-          <p class="mt-1 text-sm text-slate-500">
-            Lihat desain final yang sudah disimpan dan siap diteruskan ke bagian produksi.
-          </p>
-        </div>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Hasil Desain</h1>
+        <p class="mt-1 text-sm text-slate-500">Daftar desain final yang siap atau sedang diproses produksi.</p>
       </div>
 
       <button
         type="button"
         :disabled="loading"
         @click="loadResults"
-        class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
       >
-        <RefreshCw :size="16" :class="{ 'animate-spin': loading }" />
+        <RefreshCw :size="15" :class="{ 'animate-spin': loading }" />
         {{ loading ? 'Memuat...' : 'Refresh' }}
       </button>
     </div>
 
     <!-- ERROR -->
-    <div
-      v-if="errorMessage"
-      class="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-    >
-      <AlertCircle :size="18" class="mt-0.5 shrink-0" />
-      <div class="flex-1">{{ errorMessage }}</div>
-      <button type="button" class="font-semibold underline" @click="errorMessage = ''">Tutup</button>
+    <div v-if="errorMessage" class="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <AlertCircle :size="17" class="mt-0.5 shrink-0" />
+      <p class="flex-1">{{ errorMessage }}</p>
+      <button type="button" class="font-semibold" @click="errorMessage = ''">Tutup</button>
     </div>
 
     <!-- SUMMARY -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium text-slate-500">Item Desain Final</p>
-            <p class="mt-2 text-2xl font-bold text-slate-900">{{ totalItems }}</p>
-            <p class="mt-1 text-xs text-slate-500">Sudah difinalisasi</p>
-          </div>
-          <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-            <Package :size="20" />
-          </div>
-        </div>
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <p class="text-xs text-slate-500">Item Desain</p>
+        <p class="mt-1 text-xl font-bold text-slate-900">{{ totalItems }}</p>
       </div>
-
-      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium text-slate-500">Total Kelompok Desain</p>
-            <p class="mt-2 text-2xl font-bold text-slate-900">{{ totalDesignGroups }}</p>
-            <p class="mt-1 text-xs text-slate-500">Gambar desain tersimpan</p>
-          </div>
-          <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-            <Layers3 :size="20" />
-          </div>
-        </div>
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <p class="text-xs text-slate-500">Kelompok Desain</p>
+        <p class="mt-1 text-xl font-bold text-slate-900">{{ totalDesignGroups }}</p>
       </div>
-
-      <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium text-slate-500">Total Kuantitas</p>
-            <p class="mt-2 text-2xl font-bold text-slate-900">{{ totalPcs.toLocaleString('id-ID') }}</p>
-            <p class="mt-1 text-xs text-slate-500">Pcs desain final</p>
-          </div>
-          <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-            <Palette :size="20" />
-          </div>
-        </div>
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <p class="text-xs text-slate-500">Total Qty</p>
+        <p class="mt-1 text-xl font-bold text-slate-900">{{ totalPcs.toLocaleString('id-ID') }} <span class="text-xs font-medium">pcs</span></p>
       </div>
-
-      <div class="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium text-slate-500">Siap Produksi</p>
-            <p class="mt-2 text-2xl font-bold text-blue-600">{{ readyProductionCount }}</p>
-            <p class="mt-1 text-xs text-slate-500">Menunggu proses produksi</p>
-          </div>
-          <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-            <CheckCircle2 :size="20" />
-          </div>
-        </div>
+      <div class="rounded-lg border border-slate-200 bg-white p-3">
+        <p class="text-xs text-slate-500">Siap Produksi</p>
+        <p class="mt-1 text-xl font-bold text-blue-600">{{ readyProductionCount }}</p>
       </div>
     </div>
 
-    <!-- FILTERS -->
-    <div class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center">
+    <!-- FILTER -->
+    <div class="flex flex-col gap-2 sm:flex-row">
       <div class="relative flex-1">
-        <Search :size="18" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search :size="17" class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           v-model="search"
           type="text"
-          placeholder="Cari nomor order, produk, SKU, toko, atau customer..."
-          class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
+          placeholder="Cari order, produk, SKU, toko, atau customer..."
+          class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-blue-400"
         />
       </div>
-
-      <div class="flex items-center gap-2">
-        <label for="design-result-filter" class="whitespace-nowrap text-sm font-medium text-slate-500">Status produksi:</label>
-        <select
-          id="design-result-filter"
-          v-model="statusFilter"
-          class="min-w-48 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
-        >
-          <option value="Semua">Semua</option>
-          <option value="siap">Siap Produksi</option>
-          <option value="proses">Sedang Diproduksi</option>
-          <option value="selesai">Produksi Selesai</option>
-          <option value="lainnya">Status Lainnya</option>
-        </select>
-      </div>
+      <select
+        v-model="statusFilter"
+        class="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-400"
+      >
+        <option value="Semua">Semua Status</option>
+        <option value="siap">Siap Produksi</option>
+        <option value="proses">Sedang Diproduksi</option>
+        <option value="selesai">Produksi Selesai</option>
+        <option value="lainnya">Status Lainnya</option>
+      </select>
     </div>
 
-    <!-- RESULTS -->
-    <div class="space-y-4">
-      <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 class="font-semibold text-slate-900">Daftar Hasil Desain</h2>
-          <p class="mt-1 text-xs text-slate-500">{{ filteredItems.length }} item ditampilkan</p>
-        </div>
-        <span class="text-xs text-slate-400">Gambar desain diambil dari hasil final tiap item order</span>
-      </div>
+    <!-- LIST -->
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-slate-800">Daftar Hasil Desain</h2>
+      <span class="text-xs text-slate-500">{{ filteredItems.length }} item</span>
+    </div>
 
-      <div v-if="loading && items.length === 0" class="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-        <RefreshCw :size="24" class="animate-spin text-slate-400" />
-        <p class="mt-3 text-sm font-medium text-slate-600">Memuat hasil desain...</p>
-      </div>
+    <div v-if="loading && items.length === 0" class="rounded-lg border border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
+      <RefreshCw :size="20" class="mx-auto mb-2 animate-spin" />
+      Memuat hasil desain...
+    </div>
 
-      <div v-else-if="filteredItems.length === 0" class="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-          <ImageIcon :size="25" />
-        </div>
-        <h3 class="mt-4 text-base font-semibold text-slate-800">Belum ada hasil desain</h3>
-        <p class="mt-1 max-w-md text-sm text-slate-500">
-          Item akan muncul di sini setelah desain disimpan dan difinalisasi dari Studio Pin, Ganci, atau Kipas.
-        </p>
-      </div>
+    <div v-else-if="filteredItems.length === 0" class="rounded-lg border border-slate-200 bg-white px-4 py-12 text-center">
+      <p class="mt-2 text-sm font-medium text-slate-700">Belum ada hasil desain</p>
+      <p class="mt-1 text-xs text-slate-500">Item akan muncul setelah desain difinalisasi.</p>
+    </div>
 
+    <div v-else class="space-y-3">
       <article
         v-for="item in filteredItems"
         :key="item.key"
-        class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        class="overflow-hidden rounded-lg border border-slate-200 bg-white"
       >
-        <!-- ITEM HEADER -->
-        <div class="flex flex-col gap-4 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-start lg:justify-between">
-          <div class="min-w-0 flex-1">
+        <!-- ORDER INFO -->
+        <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                class="font-semibold text-slate-900 transition hover:text-blue-700"
-                @click="openOrder(item)"
-              >
+              <button type="button" class="text-sm font-bold text-blue-700 hover:underline" @click="openOrder(item)">
                 {{ item.orderNumber }}
               </button>
-              <span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                Desain Final
-              </span>
+              <span class="rounded bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700">Desain Final</span>
               <span
-                class="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                class="rounded px-2 py-1 text-[11px] font-medium"
                 :class="item.productionLabel === 'Siap Produksi'
-                  ? 'border-blue-200 bg-blue-50 text-blue-700'
+                  ? 'bg-blue-50 text-blue-700'
                   : item.productionLabel === 'Sedang Diproduksi'
-                    ? 'border-amber-200 bg-amber-50 text-amber-700'
+                    ? 'bg-amber-50 text-amber-700'
                     : item.productionLabel === 'Produksi Selesai'
-                      ? 'border-slate-200 bg-slate-100 text-slate-700'
-                      : 'border-slate-200 bg-white text-slate-500'"
-              >
-                {{ item.productionLabel }}
-              </span>
+                      ? 'bg-slate-100 text-slate-600'
+                      : 'bg-slate-50 text-slate-500'"
+              >{{ item.productionLabel }}</span>
             </div>
-
-            <h3 class="mt-2 text-base font-bold text-slate-900">{{ item.product }}</h3>
-            <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-              <span>SKU: {{ item.sku }}</span>
-              <span>Kategori: {{ item.category }}</span>
-              <span class="inline-flex items-center gap-1"><CalendarDays :size="13" /> {{ item.orderDate }}</span>
-              <span>{{ item.marketplace }}</span>
-            </div>
+            <h3 class="mt-1 truncate text-sm font-semibold text-slate-900" :title="item.product">{{ item.product }}</h3>
+            <p class="mt-1 text-xs text-slate-500">
+              {{ item.marketplace }} · {{ item.storeName }} · {{ item.customer }} · {{ item.orderDate }}
+            </p>
+            <p class="mt-1 text-xs text-slate-500">SKU: {{ item.sku }} <span class="mx-1">·</span> Kategori: {{ item.category }}</p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3 lg:justify-end">
-            <div class="rounded-xl bg-slate-50 px-4 py-2.5 text-center">
-              <p class="text-[11px] font-medium text-slate-500">Qty Order</p>
-              <p class="mt-0.5 text-lg font-bold text-slate-900">{{ item.qty }} <span class="text-xs font-medium text-slate-500">pcs</span></p>
+          <div class="flex shrink-0 items-center gap-4">
+            <div>
+              <p class="text-[11px] text-slate-500">Qty Order</p>
+              <p class="text-sm font-bold text-slate-900">{{ item.qty }} pcs</p>
             </div>
-            <div class="rounded-xl bg-slate-50 px-4 py-2.5 text-center">
-              <p class="text-[11px] font-medium text-slate-500">Kelompok Desain</p>
-              <p class="mt-0.5 text-lg font-bold text-slate-900">{{ item.groups.length }}</p>
+            <div>
+              <p class="text-[11px] text-slate-500">Kelompok</p>
+              <p class="text-sm font-bold text-slate-900">{{ item.designGroupCount }}</p>
             </div>
             <button
               type="button"
+              class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               @click="openOrder(item)"
-              class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              Detail Order
-              <ExternalLink :size="13" />
-            </button>
+            >Detail</button>
           </div>
         </div>
 
-        <!-- CUSTOMER / ALLOCATION INFO -->
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3 text-xs text-slate-600">
-          <span class="inline-flex items-center gap-2"><Store :size="14" class="text-slate-400" /> {{ item.storeName }}</span>
-          <span class="inline-flex items-center gap-2"><UserRound :size="14" class="text-slate-400" /> {{ item.customer }}</span>
-          <span class="inline-flex items-center gap-2"><CheckCircle2 :size="14" class="text-emerald-600" /> Qty desain: {{ item.assignedQty }} / {{ item.qty }} pcs</span>
-          <span v-if="item.notes" class="max-w-xl truncate">Catatan: {{ item.notes }}</span>
-        </div>
-
-        <!-- DESIGN GROUP GALLERY -->
-        <div class="p-5">
-          <div class="mb-3 flex items-center justify-between">
-            <h4 class="text-sm font-semibold text-slate-800">File Hasil Desain</h4>
-            <span class="text-xs text-slate-400">Klik gambar untuk memperbesar</span>
-          </div>
-
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            <div
-              v-for="group in item.groups"
-              :key="String(group.id)"
-              class="overflow-hidden rounded-xl border border-slate-200 bg-white"
-            >
-              <button
-                type="button"
-                class="group relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-slate-50"
-                :disabled="!group.imageUrl"
-                @click="previewImage(group, item.product)"
-              >
-                <img
-                  v-if="group.imageUrl"
-                  :src="group.imageUrl"
-                  :alt="`Desain ${group.design_number ?? ''} ${item.product}`"
-                  class="h-full w-full object-contain p-3 transition duration-200 group-hover:scale-[1.03]"
-                />
-                <div v-else class="flex flex-col items-center gap-2 px-4 text-center text-slate-400">
-                  <ImageIcon :size="28" />
-                  <span class="text-xs">{{ group.imageError ? 'Gambar tidak dapat dimuat' : 'Preview tidak tersedia' }}</span>
-                </div>
-                <span class="absolute right-2 top-2 rounded-lg bg-slate-900/75 px-2 py-1 text-[10px] font-semibold text-white">
-                  Desain {{ group.design_number ?? '-' }}
-                </span>
-              </button>
-
-              <div class="space-y-2 p-3">
-                <div class="flex items-center justify-between gap-2">
-                  <p class="text-sm font-semibold text-slate-800">Desain {{ group.design_number ?? '-' }}</p>
-                  <span class="rounded-lg bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700">
-                    {{ toNumber(group.design_qty) }} pcs
-                  </span>
-                </div>
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                  <span v-if="group.pin_size_mm" class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
-                    <Ruler :size="12" /> {{ group.pin_size_mm }} mm
-                  </span>
-                  <span
-                    v-if="group.design_data?.shape"
-                    class="rounded-md bg-slate-100 px-2 py-1 capitalize"
-                  >
-                    {{ group.design_data.shape }}
-                  </span>
-                  <span
-                    v-if="group.design_data?.width_mm || group.design_data?.height_mm"
-                    class="rounded-md bg-slate-100 px-2 py-1"
-                  >
-                    {{ group.design_data.width_mm ?? '-' }} × {{ group.design_data.height_mm ?? '-' }} mm
-                  </span>
-                </div>
-                <p class="text-[11px] text-slate-400">
-                  Disimpan: {{ formatDateTime(group.saved_at) }}
-                </p>
-              </div>
-            </div>
-          </div>
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-1 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+          <span>Kelompok desain: <strong>{{ item.designGroupCount }}</strong></span>
+          <span>Qty desain: <strong>{{ item.assignedQty }} / {{ item.qty }} pcs</strong></span>
+          <span v-if="item.notes">Catatan: {{ item.notes }}</span>
         </div>
       </article>
     </div>
 
-    <!-- IMAGE PREVIEW MODAL -->
-    <div
-      v-if="selectedImage"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4"
-      @click.self="closePreview"
-      @keydown.esc="closePreview"
-    >
-      <div class="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
-          <p class="truncate text-sm font-semibold text-slate-800">{{ selectedImageTitle }}</p>
-          <button
-            type="button"
-            aria-label="Tutup preview"
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
-            @click="closePreview"
-          >
-            <X :size="19" />
-          </button>
-        </div>
-        <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
-          <img :src="selectedImage" :alt="selectedImageTitle" class="max-h-[78vh] max-w-full object-contain" />
-        </div>
-      </div>
-    </div>
+
   </div>
 </template>

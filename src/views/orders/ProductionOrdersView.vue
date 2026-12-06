@@ -1289,12 +1289,6 @@ onMounted(() => {
               <th
                 class="px-5 py-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"
               >
-                Customer
-              </th>
-
-              <th
-                class="px-5 py-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"
-              >
                 Status
               </th>
 
@@ -1431,32 +1425,6 @@ onMounted(() => {
                     class="text-sm text-slate-700"
                   >
                     {{ row.marketplace }}
-                  </span>
-
-                </div>
-
-              </td>
-
-              <!-- CUSTOMER -->
-              <td class="px-5 py-5">
-
-                <div
-                  class="flex items-center gap-2"
-                >
-
-                  <div
-                    class="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100"
-                  >
-                    <User
-                      :size="15"
-                      class="text-slate-500"
-                    />
-                  </div>
-
-                  <span
-                    class="max-w-[180px] truncate text-sm text-slate-700"
-                  >
-                    {{ row.customer }}
                   </span>
 
                 </div>
