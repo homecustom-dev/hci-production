@@ -1349,12 +1349,12 @@ onMounted(() => {
               <td class="px-5 py-5">
 
                 <div class="max-w-[280px]">
-
-                  <div
-                    class="font-semibold text-slate-800"
-                  >
-                    {{ row.product }}
-                  </div>
+  <div
+    class="truncate font-semibold text-slate-800"
+    :title="row.product"
+  >
+    {{ row.product }}
+  </div>
 
                   <div
                     class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400"

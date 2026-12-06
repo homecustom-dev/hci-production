@@ -1289,7 +1289,7 @@ onMounted(() => {
                   class="max-w-[300px]"
                 >
                   <div
-                    class="font-semibold text-slate-800"
+                    class="truncate font-semibold text-slate-800"
                   >
                     {{
                       row.product

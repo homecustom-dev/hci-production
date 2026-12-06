@@ -1327,7 +1327,12 @@ onUnmounted(() => {
                 <p class="mt-1 text-xs text-slate-500">{{ item.marketplace }}</p>
               </td>
               <td class="px-5 py-4">
-                <p class="font-semibold text-slate-800">{{ item.product }}</p>
+                <p
+  class="max-w-[280px] truncate font-semibold text-slate-800"
+  :title="item.product"
+>
+  {{ item.product }}
+</p>
                 <p class="mt-1 text-xs text-slate-500">{{ item.category }} · {{ item.sku }}</p>
                 <p v-if="item.notes" class="mt-2 max-w-[220px] text-xs text-slate-500">Catatan: {{ item.notes }}</p>
               </td>
@@ -1345,7 +1350,7 @@ onUnmounted(() => {
                   >
                     <RefreshCw v-if="item.loadingDesigns" :size="13" class="animate-spin" />
                     <Eye v-else :size="13" />
-                    {{ item.loadingDesigns ? 'Memuat...' : item.showDesigns ? 'Tutup Desain' : 'Lihat Desain' }}
+                    {{ item.loadingDesigns ? 'Memuat...' : item.showDesigns ? 'Tutup' : 'Lihat' }}
                   </button>
                   <div v-if="item.showDesigns && item.designs.length" class="flex flex-wrap items-center gap-2">
                     <div v-for="design in item.designs.slice(0, 4)" :key="design.id" class="group relative">
@@ -1383,10 +1388,10 @@ onUnmounted(() => {
               <td class="px-5 py-4 text-right">
                 <div class="flex justify-end gap-2">
                   <button type="button" @click="openNormalPrint(item)" :disabled="item.loadingDesigns" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
-                    <Printer :size="13" /> Cetak Normal
+                    <Printer :size="13" />
                   </button>
                   <button type="button" @click="openDetail(item.orderId)" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
-                    <Eye :size="13" /> Detail
+                    <Eye :size="13" />
                   </button>
                   <button
                     type="button"

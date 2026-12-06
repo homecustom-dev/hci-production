@@ -434,10 +434,6 @@ async function printItems(items: QueueItem[], title: string) {
   }
 }
 
-function printOne(item: QueueItem) {
-  return printItems([item], `Cetak Normal · ${item.orderNumber}`)
-}
-
 function printSelected() {
   return printItems(selectedItems.value, 'Cetak Gabungan / Cetak Massal')
 }
@@ -598,8 +594,12 @@ onMounted(loadQueue)
                 <p class="mt-1 text-xs text-slate-500">{{ item.marketplace }}</p>
               </td>
               <td class="px-4 py-4">
-                <p class="max-w-[250px] text-sm font-semibold text-slate-800">{{ item.productName }}</p>
-                <p class="mt-1 text-xs text-slate-500">{{ item.sku || 'SKU -' }}<span v-if="item.category"> · {{ item.category }}</span></p>
+<p
+  class="max-w-[250px] truncate text-sm font-semibold text-slate-800"
+  :title="item.productName"
+>
+  {{ item.productName }}
+</p>                <p class="mt-1 text-xs text-slate-500">{{ item.sku || 'SKU -' }}<span v-if="item.category"> · {{ item.category }}</span></p>
               </td>
               <td class="px-4 py-4">
                 <p class="text-sm font-medium text-slate-700">{{ item.storeName }}</p>
@@ -615,9 +615,6 @@ onMounted(loadQueue)
               <td class="px-4 py-4 text-sm text-slate-600">{{ item.orderDate }}</td>
               <td class="px-4 py-4">
                 <div class="flex items-center justify-center gap-2">
-                  <button type="button" @click="printOne(item)" :disabled="printing" title="Cetak Normal" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40">
-                    <Printer :size="14" /> Cetak
-                  </button>
                   <button type="button" @click="openDetail(item)" title="Detail Order" class="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100">
                     <Eye :size="15" />
                   </button>
