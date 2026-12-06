@@ -140,12 +140,16 @@ const canProductionProcess = computed(() => {
 |--------------------------------------------------------------------------
 */
 
-const go = async (path: string) => {
-  await router.push(path)
-
-  // Kalau sedang mobile,
-  // setelah memilih menu sidebar langsung ditutup.
+const go = (path: string) => {
+  // Tutup sidebar langsung agar klik terasa responsif
   emit('close')
+
+  // Tidak perlu menunggu navigasi selesai
+  if (route.path === path) return
+
+  router.push(path).catch((error) => {
+    console.error('[SIDEBAR] Navigasi gagal:', error)
+  })
 }
 
 
