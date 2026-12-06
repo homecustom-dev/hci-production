@@ -754,7 +754,7 @@ async function loadOrders() {
   printItems.value = []
 
   try {
-    const response = await api.get('/ecommerce/orders', { params: { per_page: 100 } })
+    const response = await api.get('/ecommerce/orders', { params: { per_page: 500 } })
     const orders = extractOrders(response.data)
     if (!orders) throw new Error('Format response API order tidak dikenali.')
 
