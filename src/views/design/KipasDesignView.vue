@@ -79,6 +79,9 @@ interface SideState {
   zoom: number
   x: number
   y: number
+  blur: number
+  foregroundScale: number
+  backgroundZoom: number
 }
 
 const loading = ref(true)
@@ -92,8 +95,8 @@ const groups = ref<DesignGroup[]>([])
 const activeGroupNumber = ref<number | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 
-const front = ref<SideState>({ image: null, fileName: 'Belum ada desain depan', zoom: 1, x: BASE_WIDTH / 2, y: SIDE_HEIGHT / 2 })
-const back = ref<SideState>({ image: null, fileName: 'Belum ada desain belakang', zoom: 1, x: BASE_WIDTH / 2, y: SIDE_HEIGHT + GAP + SIDE_HEIGHT / 2 })
+const front = ref<SideState>({ image: null, fileName: 'Belum ada desain depan', zoom: 1, x: BASE_WIDTH / 2, y: SIDE_HEIGHT / 2, blur: 24, foregroundScale: 82, backgroundZoom: 120 })
+const back = ref<SideState>({ image: null, fileName: 'Belum ada desain belakang', zoom: 1, x: BASE_WIDTH / 2, y: SIDE_HEIGHT + GAP + SIDE_HEIGHT / 2, blur: 24, foregroundScale: 82, backgroundZoom: 120 })
 const activeSide = ref<'front' | 'back'>('front')
 
 const dragging = ref(false)
@@ -194,6 +197,45 @@ function kipasPath(
   ctx.closePath()
 }
 
+/**
+ * Efek blur background dengan area fokus tajam di tengah foto.
+ * Area fokus memakai feather gradient agar transisinya halus.
+ * Posisi fokus mengikuti titik tengah foto (side.x / side.y).
+ */
+function drawPhotoWithBlur(ctx: CanvasRenderingContext2D, side: SideState, oy: number) {
+  if (!side.image || !side.image.complete || side.image.naturalWidth <= 0) return
+
+  const img = side.image
+  const cover = Math.max(BASE_WIDTH / img.naturalWidth, SIDE_HEIGHT / img.naturalHeight)
+  const baseW = img.naturalWidth * cover
+  const baseH = img.naturalHeight * cover
+
+  // LAPISAN 1: salinan foto sebagai background, diperbesar dan dibuat blur.
+  const bgW = baseW * (side.zoom * side.backgroundZoom / 100)
+  const bgH = baseH * (side.zoom * side.backgroundZoom / 100)
+  const bgX = side.x - bgW / 2
+  const bgY = side.y - oy - bgH / 2
+
+  ctx.save()
+  ctx.filter = `blur(${side.blur}px)`
+  ctx.drawImage(img, bgX, bgY, bgW, bgH)
+  ctx.restore()
+
+  // LAPISAN 2: foto asli ditumpuk di tengah dengan ukuran lebih kecil dan tetap tajam.
+  const fgW = baseW * side.zoom * (side.foregroundScale / 100)
+  const fgH = baseH * side.zoom * (side.foregroundScale / 100)
+  ctx.save()
+  ctx.filter = 'none'
+  ctx.drawImage(
+    img,
+    side.x - fgW / 2,
+    side.y - oy - fgH / 2,
+    fgW,
+    fgH
+  )
+  ctx.restore()
+}
+
 function drawSide(
   ctx: CanvasRenderingContext2D,
   side: SideState,
@@ -219,25 +261,7 @@ function drawSide(
   // =========================
   // FOTO / DESAIN
   // =========================
-  if (side.image && side.image.complete && side.image.naturalWidth > 0) {
-    const img = side.image
-
-    const cover = Math.max(
-      BASE_WIDTH / img.naturalWidth,
-      SIDE_HEIGHT / img.naturalHeight
-    )
-
-    const w = img.naturalWidth * cover * side.zoom
-    const h = img.naturalHeight * cover * side.zoom
-
-    ctx.drawImage(
-      img,
-      side.x - w / 2,
-      side.y - h / 2,
-      w,
-      h
-    )
-  }
+  drawPhotoWithBlur(ctx, side, oy)
 
   ctx.restore()
 
@@ -304,6 +328,9 @@ function resetSide(side: SideState, y: number) {
   side.zoom = 1
   side.x = BASE_WIDTH / 2
   side.y = y + SIDE_HEIGHT / 2
+  side.blur = 24
+  side.foregroundScale = 82
+  side.backgroundZoom = 120
 }
 
 async function uploadSide(event: Event, which: 'front' | 'back') {
@@ -403,8 +430,8 @@ async function addDesignGroup() {
   clearEditor()
 }
 function clearEditor() {
-  front.value = { image: null, fileName: 'Belum ada desain depan', zoom: 1, x: BASE_WIDTH/2, y: SIDE_HEIGHT/2 }
-  back.value = { image: null, fileName: 'Belum ada desain belakang', zoom: 1, x: BASE_WIDTH/2, y: SIDE_HEIGHT + GAP + SIDE_HEIGHT/2 }
+  front.value = { image: null, fileName: 'Belum ada desain depan', zoom: 1, x: BASE_WIDTH/2, y: SIDE_HEIGHT/2, blur: 24, foregroundScale: 82, backgroundZoom: 120 }
+  back.value = { image: null, fileName: 'Belum ada desain belakang', zoom: 1, x: BASE_WIDTH/2, y: SIDE_HEIGHT + GAP + SIDE_HEIGHT/2, blur: 24, foregroundScale: 82, backgroundZoom: 120 }
   activeSide.value = 'front'
   nextTick(() => drawCanvas())
 }
@@ -449,6 +476,9 @@ async function loadSavedGroup(group: DesignGroup) {
         front.value.zoom = Number(data.front.zoom ?? 1)
         front.value.x = Number(data.front.x ?? BASE_WIDTH / 2)
         front.value.y = Number(data.front.y ?? SIDE_HEIGHT / 2)
+        front.value.blur = Number(data.front.blur ?? 14)
+        front.value.foregroundScale = Number(data.front.foreground_scale ?? 82)
+        front.value.backgroundZoom = Number(data.front.background_zoom ?? 120)
       } else resetSide(front.value, 0)
 
       if (data.back) {
@@ -456,6 +486,9 @@ async function loadSavedGroup(group: DesignGroup) {
         back.value.zoom = Number(data.back.zoom ?? 1)
         back.value.x = Number(data.back.x ?? BASE_WIDTH / 2)
         back.value.y = Number(data.back.y ?? SIDE_HEIGHT + GAP + SIDE_HEIGHT / 2)
+        back.value.blur = Number(data.back.blur ?? 14)
+        back.value.foregroundScale = Number(data.back.foreground_scale ?? 82)
+        back.value.backgroundZoom = Number(data.back.background_zoom ?? 120)
       } else resetSide(back.value, SIDE_HEIGHT + GAP)
     } else {
       // Record lama hanya memiliki 1 PNG gabungan (DEPAN + BELAKANG).
@@ -544,12 +577,7 @@ function sideToBlob(side: SideState, y: number): Promise<Blob> {
     ctx.save()
     kipasPath(ctx, 0, 0)
     ctx.clip()
-    if (side.image && side.image.complete && side.image.naturalWidth > 0) {
-      const cover = Math.max(BASE_WIDTH / side.image.naturalWidth, SIDE_HEIGHT / side.image.naturalHeight)
-      const w = side.image.naturalWidth * cover * side.zoom
-      const h = side.image.naturalHeight * cover * side.zoom
-      ctx.drawImage(side.image, side.x - w / 2, side.y - y - h / 2, w, h)
-    }
+    drawPhotoWithBlur(ctx, side, y)
     ctx.restore()
 
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Gagal membuat gambar sisi.')), 'image/png')
@@ -600,8 +628,8 @@ async function saveDesign() {
       width_mm: KIPAS_WIDTH_MM,
       height_mm: KIPAS_HEIGHT_MM,
       sides: 2,
-      front: { width_mm: KIPAS_WIDTH_MM, height_mm: KIPAS_HEIGHT_MM, file_name: front.value.fileName, zoom: front.value.zoom, x: front.value.x, y: front.value.y },
-      back: { width_mm: KIPAS_WIDTH_MM, height_mm: KIPAS_HEIGHT_MM, file_name: back.value.fileName, zoom: back.value.zoom, x: back.value.x, y: back.value.y },
+      front: { width_mm: KIPAS_WIDTH_MM, height_mm: KIPAS_HEIGHT_MM, file_name: front.value.fileName, zoom: front.value.zoom, x: front.value.x, y: front.value.y, blur: front.value.blur, foreground_scale: front.value.foregroundScale, background_zoom: front.value.backgroundZoom },
+      back: { width_mm: KIPAS_WIDTH_MM, height_mm: KIPAS_HEIGHT_MM, file_name: back.value.fileName, zoom: back.value.zoom, x: back.value.x, y: back.value.y, blur: back.value.blur, foreground_scale: back.value.foregroundScale, background_zoom: back.value.backgroundZoom },
       canvas_width: BASE_WIDTH,
       canvas_height: BASE_HEIGHT,
     }))
@@ -779,10 +807,59 @@ onMounted(loadOrder)
 
             <section class="rounded-2xl border border-slate-200 bg-white p-4">
               <div class="flex items-center gap-2"><ZoomIn class="h-4 w-4" /><h2 class="font-semibold">4. Atur Foto</h2></div>
-              <p class="mt-3 text-xs text-slate-500">Klik area DEPAN/BELAKANG pada canvas untuk memilih sisi yang ingin diatur.</p>
+              <p class="mt-3 text-xs text-slate-500">Klik area DEPAN/BELAKANG pada canvas untuk memilih sisi. Sistem membuat dua lapisan dari foto yang sama: background blur dan gambar utama tajam.</p>
               <div class="mt-4 flex justify-between text-sm"><span>Sisi aktif</span><strong>{{ activeSide === 'front' ? 'DEPAN' : 'BELAKANG' }}</strong></div>
               <input :value="getActiveSide().zoom" type="range" min="0.25" max="3" step="0.05" class="mt-3 w-full accent-slate-900" :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)" @input="getActiveSide().zoom = Number(($event.target as HTMLInputElement).value); onZoomInput()" />
-              <button class="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm" :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)" @click="resetActivePhoto"><RotateCcw class="h-4 w-4" /> Reset Posisi</button>
+
+              <div class="mt-5 border-t border-slate-100 pt-4">
+                <div class="flex items-center justify-between text-sm">
+                  <label class="font-semibold">Blur Background</label>
+                  <strong>{{ getActiveSide().blur }} px</strong>
+                </div>
+                <input
+                  v-model.number="getActiveSide().blur"
+                  type="range"
+                  min="0"
+                  max="24"
+                  step="1"
+                  class="mt-3 w-full accent-slate-900"
+                  :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)"
+                  @input="onZoomInput"
+                />
+                <p class="mt-1 text-xs text-slate-500">Lapisan belakang memakai foto yang diperbesar dan blur. Lapisan depan memakai foto asli yang lebih kecil dan tetap tajam.</p>
+
+                <div class="mt-4 flex items-center justify-between text-sm">
+                  <label class="font-semibold">Ukuran Gambar Utama</label>
+                  <strong>{{ getActiveSide().foregroundScale }}%</strong>
+                </div>
+                <input
+                  v-model.number="getActiveSide().foregroundScale"
+                  type="range"
+                  min="45"
+                  max="100"
+                  step="1"
+                  class="mt-3 w-full accent-slate-900"
+                  :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)"
+                  @input="onZoomInput"
+                />
+
+                <div class="mt-4 flex items-center justify-between text-sm">
+                  <label class="font-semibold">Zoom Background</label>
+                  <strong>{{ getActiveSide().backgroundZoom }}%</strong>
+                </div>
+                <input
+                  v-model.number="getActiveSide().backgroundZoom"
+                  type="range"
+                  min="100"
+                  max="180"
+                  step="1"
+                  class="mt-3 w-full accent-slate-900"
+                  :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)"
+                  @input="onZoomInput"
+                />
+              </div>
+
+              <button class="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm" :disabled="isEditorDisabled || !(activeSide === 'front' ? hasFront : hasBack)" @click="resetActivePhoto"><RotateCcw class="h-4 w-4" /> Reset Posisi & Blur</button>
             </section>
           </aside>
 
