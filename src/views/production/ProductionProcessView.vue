@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -23,6 +23,7 @@ import api from '@/services/api'
 import PrintShippingLabel from '@/components/print/PrintShippingLabel.vue'
 import PrintPin from '@/components/print/PrintPin.vue'
 import PrintKipas from '@/components/print/PrintKipas.vue'
+import PrintGanci from '@/components/print/PrintGanci.vue'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 
 GlobalWorkerOptions.workerSrc = new URL(
@@ -92,6 +93,8 @@ interface DesignGroupApi {
   pin_size_mm?: number | string | null
   design_data?: Record<string, any> | null
   image_endpoint?: string | null
+  front_image_endpoint?: string | null
+  back_image_endpoint?: string | null
 }
 
 interface DesignPreview {
@@ -103,6 +106,9 @@ interface DesignPreview {
   widthMm: number
   heightMm: number
   hasPhysicalSize: boolean
+  frontImageUrl?: string
+  backImageUrl?: string
+  shape?: string
 }
 
 interface ProductionItem {
@@ -134,6 +140,10 @@ interface ProductionItem {
 interface PrintPiece {
   key: string
   imageUrl: string
+  frontImageUrl?: string
+  backImageUrl?: string
+  sideWidthMm?: number
+  shape?: string
   widthMm: number
   heightMm: number
   resi: string
@@ -145,6 +155,7 @@ interface PrintPiece {
   designNumber: number | string
   copyNumber: number
   copyTotal: number
+  orderItemQty: number
   x: number
   y: number
 }
@@ -174,6 +185,8 @@ const router = useRouter()
 const loading = ref(false)
 const refreshing = ref(false)
 const search = ref('')
+const currentPage = ref(1)
+const itemsPerPage = 10
 const errorMessage = ref('')
 const actionError = ref('')
 const successMessage = ref('')
@@ -215,6 +228,26 @@ function positiveNumber(...values: Array<number | string | null | undefined>): n
   return 0
 }
 
+/** Jalankan pemuatan desain dengan batas paralel agar browser/API tidak dibanjiri request. */
+async function runWithConcurrency<T>(
+  entries: T[],
+  limit: number,
+  worker: (entry: T) => Promise<void>,
+): Promise<void> {
+  let nextIndex = 0
+  const workerCount = Math.min(Math.max(1, limit), entries.length)
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < entries.length) {
+        const currentIndex = nextIndex
+        nextIndex += 1
+        await worker(entries[currentIndex])
+      }
+    }),
+  )
+}
+
 function getDesignSize(group: DesignGroupApi, productName = '', categoryName = ''): { width: number; height: number; known: boolean } {
   const data = group.design_data || {}
   const isPin = /pin/i.test(`${productName} ${categoryName}`)
@@ -226,6 +259,10 @@ function getDesignSize(group: DesignGroupApi, productName = '', categoryName = '
 
 function isKipasProduct(productName = '', categoryName = '', sku = ''): boolean {
   return /kipas/i.test(`${productName} ${categoryName} ${sku}`)
+}
+
+function isGanciProduct(productName = '', categoryName = '', sku = ''): boolean {
+  return /ganci|gantungan\s*kunci|keychain/i.test(`${productName} ${categoryName} ${sku}`)
 }
 
 function getProductPrintSize(
@@ -240,10 +277,16 @@ function getProductPrintSize(
     return { width: 203.22, height: 151.17 }
   }
 
+  // Ganci memakai ukuran fisik per sisi dari design_data (mm).
+  if (isGanciProduct(productName, categoryName, sku)) {
+    return { width, height }
+  }
+
   return { width, height }
 }
 
 function getPrintComponent(productName = '', categoryName = '', sku = '') {
+  if (isGanciProduct(productName, categoryName, sku)) return PrintGanci
   return isKipasProduct(productName, categoryName, sku) ? PrintKipas : PrintPin
 }
 
@@ -312,10 +355,59 @@ function formatDateTime(value?: string | null): string {
   })
 }
 
-function getImageEndpoint(group: DesignGroupApi, orderId: number, itemId: number): string {
-  const endpoint = group.image_endpoint || `/ecommerce/orders/${orderId}/items/${itemId}/designs/${group.id}/image`
+function normalizeImageEndpoint(endpoint: string): string {
   if (/^https?:\/\//i.test(endpoint)) return endpoint
   return endpoint.startsWith('/api/') ? endpoint.slice(4) : endpoint
+}
+
+function getImageEndpoint(group: DesignGroupApi, orderId: number, itemId: number): string {
+  const endpoint = group.image_endpoint || `/ecommerce/orders/${orderId}/items/${itemId}/designs/${group.id}/image`
+  return normalizeImageEndpoint(endpoint)
+}
+
+function getGanciCombinedEndpoint(group: DesignGroupApi, orderId: number, itemId: number): string {
+  const endpoint = group.image_endpoint || `/ecommerce/orders/${orderId}/items/${itemId}/designs/${group.id}/image`
+  return normalizeImageEndpoint(endpoint)
+}
+
+function getGanciSideEndpoint(group: DesignGroupApi, side: 'front' | 'back'): string | null {
+  const endpoint = side === 'front' ? group.front_image_endpoint : group.back_image_endpoint
+  return endpoint ? normalizeImageEndpoint(endpoint) : null
+}
+
+async function blobToImage(blob: Blob): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    return await new Promise((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('Gambar desain Ganci tidak dapat dibaca.'))
+      image.src = objectUrl
+    })
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+function cropGanciSide(
+  source: HTMLImageElement,
+  sourceY: number,
+  sourceHeight: number,
+): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = source.naturalWidth
+  canvas.height = Math.max(1, Math.round(sourceHeight))
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Canvas untuk memotong desain Ganci tidak tersedia.')
+
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(
+    source,
+    0, sourceY, source.naturalWidth, sourceHeight,
+    0, 0, canvas.width, canvas.height,
+  )
+  return canvas.toDataURL('image/png')
 }
 
 function revokeImageUrls() {
@@ -343,6 +435,26 @@ const filteredItems = computed(() => {
   ].some((value) => value.toLowerCase().includes(keyword)))
 })
 
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / itemsPerPage)))
+const paginatedItems = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage
+  return filteredItems.value.slice(start, start + itemsPerPage)
+})
+const paginationStart = computed(() => filteredItems.value.length === 0 ? 0 : (currentPage.value - 1) * itemsPerPage + 1)
+const paginationEnd = computed(() => Math.min(currentPage.value * itemsPerPage, filteredItems.value.length))
+
+watch(search, () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
+function goToPage(page: number) {
+  currentPage.value = Math.min(Math.max(1, page), totalPages.value)
+}
+
 const totalOrders = computed(() => new Set(items.value.map((item) => item.orderId)).size)
 const totalPcs = computed(() => items.value.reduce((sum, item) => sum + item.qty, 0))
 const totalDesignGroups = computed(() => items.value.reduce((sum, item) => sum + item.designs.length, 0))
@@ -369,6 +481,9 @@ const selectedPrintPieces = computed<PrintPiece[]>(() => {
 
       const copyTotal = Math.max(1, Math.floor(toNumber(design.designQty) || 1))
 
+      const isGanci = isGanciProduct(item.product, item.category, item.sku)
+      if (isGanci && (!design.frontImageUrl || !design.backImageUrl)) continue
+
       const baseWidthMm = getPrintSize(design.widthMm)
       const baseHeightMm = getPrintSize(design.heightMm)
       const productPrintSize = getProductPrintSize(
@@ -378,13 +493,19 @@ const selectedPrintPieces = computed<PrintPiece[]>(() => {
         item.category,
         item.sku,
       )
-      const printWidthMm = productPrintSize.width
+      const sideWidthMm = productPrintSize.width
       const printHeightMm = productPrintSize.height
+      // Satu PCS Ganci terdiri dari dua sisi berdampingan + jarak 2 mm.
+      const printWidthMm = isGanci ? (sideWidthMm * 2) + 2 : sideWidthMm
 
       for (let copy = 1; copy <= copyTotal; copy += 1) {
         pieces.push({
           key: `${item.key}-${design.id}-${copy}`,
           imageUrl: design.imageUrl,
+          frontImageUrl: design.frontImageUrl,
+          backImageUrl: design.backImageUrl,
+          sideWidthMm: isGanci ? sideWidthMm : undefined,
+          shape: design.shape,
           widthMm: printWidthMm,
           heightMm: printHeightMm,
           resi: item.resi,
@@ -396,6 +517,8 @@ const selectedPrintPieces = computed<PrintPiece[]>(() => {
           designNumber: design.designNumber,
           copyNumber: copy,
           copyTotal,
+          // Qty total item pesanan, bukan qty kelompok desain.
+          orderItemQty: item.qty,
           x: 0,
           y: 0,
         })
@@ -534,7 +657,7 @@ const printMissingSize = computed(() => printItems.value.reduce((sum, item) => s
 /* -------------------------------------------------------------------------- */
 /* LOAD DATA                                                                  */
 /* -------------------------------------------------------------------------- */
-async function loadDesignPreviews(orderId: number, itemId: number, productName: string, categoryName: string): Promise<DesignPreview[]> {
+async function loadDesignPreviews(orderId: number, itemId: number, productName: string, categoryName: string, sku = ''): Promise<DesignPreview[]> {
   const response = await api.get(`/ecommerce/orders/${orderId}/items/${itemId}/designs`)
   const payload = extractPayload(response.data)
   const rawGroups: DesignGroupApi[] = Array.isArray(payload?.groups) ? payload.groups : []
@@ -542,6 +665,70 @@ async function loadDesignPreviews(orderId: number, itemId: number, productName: 
   const previews = await Promise.all(rawGroups.map(async (group): Promise<DesignPreview> => {
     const size = getDesignSize(group, productName, categoryName)
     try {
+      const ganci = isGanciProduct(productName, categoryName, sku)
+      if (ganci) {
+        let frontImageUrl = ''
+        let backImageUrl = ''
+
+        const frontEndpoint = getGanciSideEndpoint(group, 'front')
+        const backEndpoint = getGanciSideEndpoint(group, 'back')
+
+        // Pakai endpoint per sisi hanya jika backend benar-benar mengirimkannya.
+        if (frontEndpoint && backEndpoint) {
+          const [frontResponse, backResponse] = await Promise.all([
+            api.get(frontEndpoint, { responseType: 'blob' }),
+            api.get(backEndpoint, { responseType: 'blob' }),
+          ])
+          frontImageUrl = URL.createObjectURL(frontResponse.data)
+          backImageUrl = URL.createObjectURL(backResponse.data)
+        } else {
+          // Endpoint image standar menyimpan satu PNG gabungan:
+          // DEPAN di bagian atas, BELAKANG di bagian bawah.
+          // Potong PNG ini menjadi dua gambar agar rasio cetak tidak gepeng.
+          const combinedResponse = await api.get(
+            getGanciCombinedEndpoint(group, orderId, itemId),
+            { responseType: 'blob' },
+          )
+          const combinedImage = await blobToImage(combinedResponse.data)
+
+          const metadata = group.design_data || {}
+          const canvasWidth = positiveNumber(metadata.canvas_width) || 1000
+          const canvasHeight = positiveNumber(metadata.canvas_height)
+          const sideHeightInCanvas = canvasWidth * (size.height / size.width)
+          const gapInCanvas = 24
+          const scale = combinedImage.naturalWidth / canvasWidth
+
+          const frontY = 0
+          const backY = (sideHeightInCanvas + gapInCanvas) * scale
+          const sideHeightInImage = sideHeightInCanvas * scale
+
+          frontImageUrl = cropGanciSide(combinedImage, frontY, sideHeightInImage)
+          backImageUrl = cropGanciSide(combinedImage, backY, sideHeightInImage)
+
+          // Jika metadata tinggi canvas tersedia, pastikan potongan belakang
+          // masih berada di dalam gambar sumber. Hindari gambar hasil crop kosong.
+          if (canvasHeight > 0 && backY >= combinedImage.naturalHeight) {
+            throw new Error('Posisi gambar BELAKANG berada di luar PNG gabungan.')
+          }
+        }
+
+        imageUrls.add(frontImageUrl)
+        imageUrls.add(backImageUrl)
+        return {
+          id: group.id,
+          designNumber: group.design_number ?? '-',
+          designQty: Math.max(1, toNumber(group.design_qty) || 1),
+          imageUrl: frontImageUrl,
+          frontImageUrl,
+          backImageUrl,
+          shape: String(group.design_data?.shape || 'rectangle').toLowerCase(),
+          imageError: false,
+          widthMm: size.width,
+          heightMm: size.height,
+          hasPhysicalSize: size.known,
+        }
+      }
+
       const imageResponse = await api.get(getImageEndpoint(group, orderId, itemId), { responseType: 'blob' })
       const imageUrl = URL.createObjectURL(imageResponse.data)
       imageUrls.add(imageUrl)
@@ -630,15 +817,8 @@ async function loadOrders() {
 
     items.value = baseItems
 
-    await Promise.all(baseItems.map(async (item) => {
-      try {
-        item.designs = await loadDesignPreviews(item.orderId, item.itemId, item.product, item.category)
-      } catch (error) {
-        console.warn('[PRODUCTION PROCESS] Tidak dapat mengambil desain untuk item:', item.key, error)
-      } finally {
-        item.loadingDesigns = false
-      }
-    }))
+    // Preview desain tidak dimuat untuk semua item sekaligus.
+    // Preview hanya dimuat oleh watcher untuk 10 item pada halaman aktif.
   } catch (error: any) {
     console.error('[PRODUCTION PROCESS] Gagal memuat data:', error)
     if (error?.response?.status === 401) errorMessage.value = 'Sesi login tidak valid atau sudah berakhir. Silakan login kembali.'
@@ -652,6 +832,45 @@ async function loadOrders() {
     refreshing.value = false
   }
 }
+
+/**
+ * Muat preview hanya untuk item yang sedang terlihat pada halaman aktif.
+ * Maksimal 3 item diproses bersamaan agar request gambar tidak membebani browser.
+ */
+async function loadVisibleDesigns(visibleItems: ProductionItem[]) {
+  const pendingItems = visibleItems.filter(
+    (item) => item.loadingDesigns && item.designs.length === 0,
+  )
+
+  await runWithConcurrency(pendingItems, 3, async (item) => {
+    try {
+      item.designs = await loadDesignPreviews(
+        item.orderId,
+        item.itemId,
+        item.product,
+        item.category,
+        item.sku,
+      )
+    } catch (error) {
+      console.warn(
+        '[PRODUCTION PROCESS] Tidak dapat mengambil desain untuk item:',
+        item.key,
+        error,
+      )
+    } finally {
+      item.loadingDesigns = false
+    }
+  })
+}
+
+// Ketika halaman atau hasil pencarian berubah, muat preview untuk baris yang tampil saja.
+watch(
+  paginatedItems,
+  (visibleItems) => {
+    void loadVisibleDesigns(visibleItems)
+  },
+  { immediate: true },
+)
 
 /* -------------------------------------------------------------------------- */
 /* ACTIONS                                                                    */
@@ -904,8 +1123,11 @@ async function openPrintPreview(targetItems: ProductionItem[], mode: 'normal' | 
     printError.value = 'Salah satu item yang dipilih belum memiliki gambar desain.'
     return
   }
-  if (targetItems.some((item) => item.designs.some((design) => design.imageError || !design.imageUrl))) {
-    printError.value = 'Ada gambar desain yang gagal dimuat. Refresh halaman sebelum mencetak.'
+  if (targetItems.some((item) => item.designs.some((design) =>
+    design.imageError || !design.imageUrl ||
+    (isGanciProduct(item.product, item.category, item.sku) && (!design.frontImageUrl || !design.backImageUrl))
+  ))) {
+    printError.value = 'Ada gambar desain depan/belakang yang gagal dimuat. Refresh halaman sebelum mencetak.'
     return
   }
   printItems.value = [...targetItems]
@@ -1032,7 +1254,7 @@ onUnmounted(() => {
             class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
           />
         </div>
-        <div class="text-xs text-slate-500">{{ filteredItems.length }} item ditampilkan</div>
+        <div class="text-xs text-slate-500">Menampilkan {{ paginationStart }}–{{ paginationEnd }} dari {{ filteredItems.length }} item</div>
       </div>
       <div class="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex flex-wrap items-center gap-2">
@@ -1087,7 +1309,7 @@ onUnmounted(() => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="item in filteredItems" :key="item.key" class="align-top transition hover:bg-slate-50/70">
+            <tr v-for="item in paginatedItems" :key="item.key" class="align-top transition hover:bg-slate-50/70">
               <td class="px-4 py-4 text-center">
                 <input
                   type="checkbox"
@@ -1126,6 +1348,8 @@ onUnmounted(() => {
                       v-if="design.imageUrl && !design.imageError"
                       :src="design.imageUrl"
                       :alt="`Desain ${design.designNumber}`"
+                      loading="lazy"
+                      decoding="async"
                       class="h-12 w-12 rounded-lg border border-slate-200 bg-white object-contain p-1"
                     />
                     <div v-else class="flex h-12 w-12 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500">
@@ -1171,6 +1395,48 @@ onUnmounted(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- PAGINATION: 10 ITEM PER HALAMAN -->
+      <div
+        v-if="filteredItems.length > itemsPerPage"
+        class="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p class="text-xs text-slate-500">
+          Halaman {{ currentPage }} dari {{ totalPages }} · 10 item per halaman
+        </p>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="currentPage === 1"
+            @click="goToPage(currentPage - 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+          <button
+            v-for="page in totalPages"
+            :key="page"
+            type="button"
+            @click="goToPage(page)"
+            :class="[
+              'min-w-9 rounded-lg border px-3 py-2 text-xs font-semibold transition',
+              currentPage === page
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-200 text-slate-700 hover:bg-slate-50',
+            ]"
+          >
+            {{ page }}
+          </button>
+          <button
+            type="button"
+            :disabled="currentPage === totalPages"
+            @click="goToPage(currentPage + 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
 
       <div v-if="missingResi > 0 && !loading" class="border-t border-amber-100 bg-amber-50 px-5 py-3 text-xs text-amber-800">

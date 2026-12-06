@@ -263,18 +263,36 @@ const queueRows = computed<QueueRow[]>(() => {
   for (const order of orders.value) {
     const orderId = toNumber(order.id)
     const items = getOrderItems(order)
-    const orderDate = formatDate(order.ordered_at || order.imported_at || order.created_at)
+    const orderDateRaw =
+      order.ordered_at ||
+      order.imported_at ||
+      order.created_at ||
+      ''
+
+    const orderDate = formatDate(orderDateRaw)
 
     items.forEach((item, index) => {
-      // Item yang sudah masuk tahap produksi atau selesai tidak lagi berada di antrean desain.
       const productionStatus = normalize(item.production_status)
+
       if (
-        ['menunggu_produksi', 'waiting_production', 'proses_produksi', 'production_process', 'selesai', 'completed', 'done'].includes(productionStatus)
+        [
+          'menunggu_produksi',
+          'waiting_production',
+          'proses_produksi',
+          'production_process',
+          'selesai',
+          'completed',
+          'done',
+        ].includes(productionStatus)
       ) {
         return
       }
 
-      const status = getDesignStatus(item.design_status, order.design_status || order.order_status)
+      const status = getDesignStatus(
+        item.design_status,
+        order.design_status || order.order_status
+      )
+
       if (!status) return
 
       rows.push({
@@ -297,7 +315,32 @@ const queueRows = computed<QueueRow[]>(() => {
     })
   }
 
-  return rows
+  // Urutkan order paling lama → paling baru
+  return rows.sort((a, b) => {
+    const orderA = orders.value.find(
+      (order) => toNumber(order.id) === a.orderId
+    )
+
+    const orderB = orders.value.find(
+      (order) => toNumber(order.id) === b.orderId
+    )
+
+    const dateA = new Date(
+      orderA?.ordered_at ||
+      orderA?.imported_at ||
+      orderA?.created_at ||
+      0
+    ).getTime()
+
+    const dateB = new Date(
+      orderB?.ordered_at ||
+      orderB?.imported_at ||
+      orderB?.created_at ||
+      0
+    ).getTime()
+
+    return dateA - dateB
+  })
 })
 
 const filteredRows = computed(() => {

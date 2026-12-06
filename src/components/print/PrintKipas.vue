@@ -6,9 +6,12 @@ interface PrintPiece {
   orderNumber?: string
   resi?: string
 
+  // Jumlah total item dalam pesanan
+  orderItemQty?: number
+
+  // Data lama tetap dipertahankan
   copyNumber?: number
   copyTotal?: number
-
   qty?: number
 }
 
@@ -20,11 +23,9 @@ const orderNumber = props.piece.orderNumber?.trim() || '-'
 const resi = props.piece.resi?.trim() || '-'
 
 const qty =
-  Number(props.piece.qty) > 0
-    ? Number(props.piece.qty)
-    : Number(props.piece.copyTotal) > 0
-      ? Number(props.piece.copyTotal)
-      : 1
+  Number(props.piece.orderItemQty) > 0
+    ? Number(props.piece.orderItemQty)
+    : 1
 </script>
 
 <template>

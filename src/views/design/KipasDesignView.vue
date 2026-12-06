@@ -422,10 +422,12 @@ async function loadSavedGroup(group: DesignGroup) {
   try {
     // Desain baru menyimpan file DEPAN dan BELAKANG secara terpisah.
     // Record lama tetap didukung dengan fallback ke PNG gabungan.
-    const frontEndpoint = group.front_image_endpoint || `${group.image_endpoint}?side=front`
-    const backEndpoint = group.back_image_endpoint || `${group.image_endpoint}?side=back`
+    const frontEndpoint = group.front_image_endpoint
+    const backEndpoint = group.back_image_endpoint
 
-    if (group.front_image_endpoint && group.back_image_endpoint) {
+    // Hanya gunakan file terpisah jika kedua URL benar-benar diberikan backend.
+    // Endpoint image utama tanpa dukungan side=... adalah PNG gabungan.
+    if (frontEndpoint && backEndpoint) {
       const [frontResponse, backResponse] = await Promise.all([
         api.get(frontEndpoint, { responseType: 'blob' }),
         api.get(backEndpoint, { responseType: 'blob' }),
@@ -612,8 +614,11 @@ async function saveDesign() {
     group.status = 'draft'
     group.saved_at = result.saved_at
     group.image_endpoint = `${endpoint.value}/${result.id}/image`
-    group.front_image_endpoint = result.front_image_endpoint ?? `${endpoint.value}/${result.id}/image?side=front`
-    group.back_image_endpoint = result.back_image_endpoint ?? `${endpoint.value}/${result.id}/image?side=back`
+    // Jangan membuat endpoint ?side=front/back secara manual.
+    // Jika backend tidak menyediakan URL sisi terpisah, biarkan null agar
+    // loadSavedGroup memotong PNG gabungan menjadi DEPAN dan BELAKANG.
+    group.front_image_endpoint = result.front_image_endpoint || null
+    group.back_image_endpoint = result.back_image_endpoint || null
     group.design_data = result.design_data ?? JSON.parse(formData.get('design_data') as string)
     if (item.value) item.value.design_status = 'proses_desain'
     successMessage.value = `Kelompok Desain ${group.design_number} berhasil disimpan sebagai draft.`

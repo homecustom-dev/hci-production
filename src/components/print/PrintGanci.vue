@@ -2,16 +2,19 @@
 interface PrintPiece {
   key: string
   imageUrl: string
+  frontImageUrl?: string
+  backImageUrl?: string
+  sideWidthMm?: number
   widthMm: number
   heightMm: number
+  shape?: string
   orderNumber: string
-  qty: number
   copyTotal: number
   x: number
   y: number
 }
 
-defineProps<{ piece: PrintPiece }>()
+const props = defineProps<{ piece: PrintPiece }>()
 </script>
 
 <template>
@@ -23,14 +26,30 @@ defineProps<{ piece: PrintPiece }>()
       width: `${piece.widthMm}mm`,
     }"
   >
-    <img
-      :src="piece.imageUrl"
-      :alt="piece.orderNumber"
-      :style="{
-        width: `${piece.widthMm}mm`,
-        height: `${piece.heightMm}mm`,
-      }"
-    />
+    <div class="ganci-pair">
+      <div
+        class="ganci-side"
+        :class="{ 'ganci-circle': piece.shape === 'circle' }"
+        :style="{
+          width: `${piece.sideWidthMm || piece.widthMm / 2}mm`,
+          height: `${piece.heightMm}mm`,
+        }"
+      >
+        <img :src="piece.frontImageUrl || piece.imageUrl" :alt="`${piece.orderNumber} - DEPAN`" />
+      </div>
+
+      <div
+        class="ganci-side"
+        :class="{ 'ganci-circle': piece.shape === 'circle' }"
+        :style="{
+          width: `${piece.sideWidthMm || piece.widthMm / 2}mm`,
+          height: `${piece.heightMm}mm`,
+        }"
+      >
+        <img :src="piece.backImageUrl || piece.imageUrl" :alt="`${piece.orderNumber} - BELAKANG`" />
+      </div>
+    </div>
+
     <div class="print-piece-label">
       <strong>{{ piece.orderNumber }} - {{ piece.copyTotal }}</strong>
     </div>
@@ -44,13 +63,34 @@ defineProps<{ piece: PrintPiece }>()
   font-family: Arial, sans-serif;
 }
 
-.print-ganci img {
+.print-ganci .ganci-pair {
+  display: flex;
+  align-items: flex-start;
+  gap: 2mm;
+}
+
+.print-ganci .ganci-side {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 0.25mm dashed #111;
+  background: transparent;
+}
+
+.print-ganci .ganci-side.ganci-circle {
+  border-radius: 50%;
+}
+
+.print-ganci .ganci-side img {
   display: block;
+  width: 100%;
+  height: 100%;
   max-width: none;
   object-fit: contain;
 }
 
 .print-ganci .print-piece-label {
+  width: 100%;
   margin: 0;
   padding: 0;
   line-height: 1;
@@ -68,7 +108,8 @@ defineProps<{ piece: PrintPiece }>()
 }
 
 @media print {
-  .print-ganci {
+  .print-ganci,
+  .print-ganci .ganci-side {
     break-inside: avoid;
     page-break-inside: avoid;
   }
