@@ -22,6 +22,7 @@ import {
   Boxes,
   Tags,
   LogOut,
+  Wrench,
 } from 'lucide-vue-next'
 
 
@@ -63,6 +64,7 @@ const orderOpen = ref(true)
 const masterProductOpen = ref(false)
 const designOpen = ref(false)
 const productionOpen = ref(false)
+const toolsOpen = ref(true)
 
 
 /*
@@ -194,6 +196,10 @@ const isProductionActive = computed(() => {
   return route.path.startsWith('/production')
 })
 
+const isToolsActive = computed(() => {
+  return route.path.startsWith('/tools')
+})
+
 
 /*
 |--------------------------------------------------------------------------
@@ -222,6 +228,10 @@ const toggleDesign = () => {
 const toggleProduction = () => {
   productionOpen.value =
     !productionOpen.value
+}
+
+const toggleTools = () => {
+  toolsOpen.value = !toolsOpen.value
 }
 
 
@@ -407,6 +417,17 @@ const handleLogout = async () => {
 
       </button>
 
+
+      <!-- KATEGORI MENU OPERASIONAL -->
+      <div class="mb-2 mt-5 px-3">
+        <p
+          v-if="open"
+          class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400"
+        >
+          Operasional
+        </p>
+        <div v-else class="mx-auto h-px w-8 bg-slate-200"></div>
+      </div>
 
       <!-- ================================================= -->
       <!-- MASTER PRODUK -->
@@ -1004,6 +1025,93 @@ const handleLogout = async () => {
 
             <span>
               Selesai Produksi
+            </span>
+
+          </button>
+
+        </div>
+
+      </div>
+
+
+      <!-- PEMISAH MENU OPERASIONAL DAN UTILITAS -->
+      <div class="mb-2 mt-6 border-t border-slate-100 px-3 pt-4">
+        <p
+          v-if="open"
+          class="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400"
+        >
+          Lainnya
+        </p>
+        <div v-else class="mx-auto h-px w-8 bg-slate-200"></div>
+      </div>
+
+      <!-- ================================================= -->
+      <!-- TOOLS -->
+      <!-- ================================================= -->
+
+      <div class="mt-2">
+
+        <button
+          type="button"
+          class="flex w-full items-center rounded-lg transition"
+          :class="[
+            isToolsActive
+              ? 'text-slate-900'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+
+            open
+              ? 'justify-between px-3 py-2.5'
+              : 'justify-center px-2 py-3'
+          ]"
+          @click="toggleTools"
+        >
+
+          <div
+            class="flex items-center"
+            :class="open ? 'gap-3' : 'justify-center'"
+          >
+            <Wrench :size="20" />
+
+            <span
+              v-if="open"
+              class="text-sm font-medium"
+            >
+              Tools
+            </span>
+          </div>
+
+          <ChevronDown
+            v-if="open && toolsOpen"
+            :size="17"
+          />
+
+          <ChevronRight
+            v-if="open && !toolsOpen"
+            :size="17"
+          />
+
+        </button>
+
+        <div
+          v-if="open && toolsOpen"
+          class="mt-1 ml-4 space-y-1 border-l border-slate-200 pl-3"
+        >
+
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition"
+            :class="
+              isActive('/tools/blur')
+                ? 'bg-slate-100 font-semibold text-slate-900'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            "
+            @click="go('/tools/blur')"
+          >
+
+            <Wrench :size="17" />
+
+            <span>
+              Blur Background
             </span>
 
           </button>

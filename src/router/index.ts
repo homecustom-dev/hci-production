@@ -341,6 +341,21 @@ const routes = [
         },
       },
 
+
+
+
+      // =================================================
+// TOOLS
+// =================================================
+
+{
+  path: 'tools/blur',
+  name: 'tools-blur',
+  component: () =>
+    import('@/views/tools/BlurImageView.vue'),
+},
+
+
     ],
   },
 
