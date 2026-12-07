@@ -203,7 +203,8 @@ function getActivityDetails(item: OrderItem, order: Order): {
   const productionStatus = getProductionStatus(item, order)
   const designStatus = getDesignStatus(item, order)
 
-  // Tahap produksi diprioritaskan jika item sudah masuk ke proses produksi.
+  // Status produksi aktif/selesai diprioritaskan. Status produksi "menunggu"
+  // tidak boleh menutupi desain yang masih berjalan.
   if (isOneOf(productionStatus, productionStatuses.completed)) {
     return { type: 'Produksi', status: 'Produksi selesai' }
   }
@@ -212,20 +213,23 @@ function getActivityDetails(item: OrderItem, order: Order): {
     return { type: 'Produksi', status: 'Sedang diproduksi' }
   }
 
-  if (isOneOf(productionStatus, productionStatuses.waiting)) {
-    return { type: 'Produksi', status: 'Siap produksi' }
-  }
-
-  if (isOneOf(designStatus, designStatuses.completed)) {
-    return { type: 'Desain', status: 'Desain selesai' }
-  }
-
   if (isOneOf(designStatus, designStatuses.process)) {
     return { type: 'Desain', status: 'Proses desain' }
   }
 
   if (isOneOf(designStatus, designStatuses.waiting)) {
     return { type: 'Desain', status: 'Menunggu desain' }
+  }
+
+  if (isOneOf(designStatus, designStatuses.completed)) {
+    if (isOneOf(productionStatus, productionStatuses.waiting)) {
+      return { type: 'Produksi', status: 'Siap produksi' }
+    }
+    return { type: 'Desain', status: 'Desain selesai' }
+  }
+
+  if (isOneOf(productionStatus, productionStatuses.waiting)) {
+    return { type: 'Produksi', status: 'Siap produksi' }
   }
 
   return { type: 'Desain', status: 'Status desain diperbarui' }
@@ -337,11 +341,30 @@ async function loadDashboard() {
   errorMessage.value = ''
 
   try {
-    const response = await api.get('/ecommerce/orders', {
-      params: { per_page: 100 },
-    })
+    const allOrders: Order[] = []
+    let page = 1
+    let lastPage = 1
 
-    orders.value = extractOrders(response.data)
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
+
+      const pageOrders = extractOrders(response.data)
+      allOrders.push(...pageOrders)
+
+      // Laravel paginator: response.data.data berisi metadata + array data.
+      const paginator = response.data?.data
+      const reportedLastPage = Number(paginator?.last_page ?? 1)
+      lastPage = Number.isFinite(reportedLastPage) && reportedLastPage >= 1
+        ? reportedLastPage
+        : 1
+
+      if (pageOrders.length === 0) break
+      page += 1
+    } while (page <= lastPage)
+
+    orders.value = allOrders
   } catch (error: any) {
     console.error('[DASHBOARD] Gagal memuat data:', error)
     errorMessage.value = error?.response?.data?.message
