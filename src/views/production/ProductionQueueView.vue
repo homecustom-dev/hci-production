@@ -160,7 +160,7 @@ async function loadQueue() {
 
   try {
     const response = await api.get('/ecommerce/orders', {
-      params: { per_page: 100 },
+      params: { per_page: 500 },
     })
 
     const orders = unwrapArray(response.data)
