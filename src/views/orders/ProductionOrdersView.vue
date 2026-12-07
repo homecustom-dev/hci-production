@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Search,
@@ -113,6 +113,11 @@ const statusFilter = ref('Semua')
 const orders = ref<BackendOrder[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+
+// Pagination tampilan: 10 baris item per halaman.
+const currentPage = ref(1)
+const perPage = 10
+
 
 // Aksi cepat dari halaman daftar order.
 const actionTarget = ref<ProductionRow | null>(null)
@@ -629,63 +634,70 @@ async function loadOrders() {
   errorMessage.value = ''
 
   try {
-    const response = await api.get(
-      '/ecommerce/orders',
-      {
+    // Ambil data dari Laravel maksimal 100 order per request,
+    // lalu gabungkan seluruh halaman agar filter, ringkasan,
+    // dan pagination 10 baris di frontend tetap akurat.
+    const allOrders: BackendOrder[] = []
+    let page = 1
+    let lastPage = 1
+
+    do {
+      const response = await api.get('/ecommerce/orders', {
         params: {
-          per_page: 300,
+          per_page: 100,
+          page,
         },
-      },
-    )
+      })
 
-    const data = extractOrders(response.data)
+      const data = extractOrders(response.data)
 
-    if (!data) {
-      console.error(
-        '[PRODUCTION] Format response API tidak dikenali:',
-        response.data,
-      )
+      if (!data) {
+        console.error(
+          '[PRODUCTION] Format response API tidak dikenali:',
+          response.data,
+        )
 
-      throw new Error(
-        'Format response API order tidak dikenali.',
-      )
-    }
+        throw new Error('Format response API order tidak dikenali.')
+      }
 
-    orders.value = data
+      allOrders.push(...data)
+
+      const paginator = response.data?.data
+      lastPage = Number(paginator?.last_page ?? 1)
+
+      // Jika API mengembalikan array biasa, tidak perlu request halaman lain.
+      if (!paginator || !Number.isFinite(lastPage) || lastPage < 1) {
+        lastPage = 1
+      }
+
+      page += 1
+    } while (page <= lastPage)
+
+    orders.value = allOrders
+    currentPage.value = 1
   } catch (error: any) {
-    console.error(
-      '[PRODUCTION] Gagal memuat order:',
-      error,
-    )
+    console.error('[PRODUCTION] Gagal memuat order:', error)
 
     if (error?.response?.status === 401) {
       errorMessage.value =
         'Sesi login tidak valid atau sudah berakhir. Silakan login kembali.'
-
     } else if (error?.response?.status === 403) {
       errorMessage.value =
         'Akses ke data order ditolak oleh server Laravel.'
-
     } else if (error?.response?.status === 404) {
       errorMessage.value =
         'Endpoint /api/ecommerce/orders tidak ditemukan.'
-
     } else if (error?.response?.status === 422) {
       errorMessage.value =
         error?.response?.data?.message ||
         'Request data order tidak valid.'
-
     } else if (error?.response?.status >= 500) {
       errorMessage.value =
         error?.response?.data?.message ||
         'Laravel mengalami kesalahan saat mengambil data order.'
-
-    } else if (
-      error?.message === 'Network Error'
-    ) {
+    } else if (error?.message === 'Network Error') {
       errorMessage.value =
         'Tidak dapat terhubung ke server Laravel. Pastikan server API sedang berjalan.'
-
     } else {
       errorMessage.value =
         error?.response?.data?.message ||
@@ -745,6 +757,20 @@ const filteredRows = computed(() => {
 
     return matchesSearch && matchesStatus
   })
+})
+
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(filteredRows.value.length / perPage)),
+)
+
+const paginatedRows = computed(() => {
+  const start = (currentPage.value - 1) * perPage
+  return filteredRows.value.slice(start, start + perPage)
+})
+
+watch([search, statusFilter], () => {
+  currentPage.value = 1
 })
 
 const filteredOrderCount = computed(() => {
@@ -1311,7 +1337,7 @@ onMounted(() => {
           <tbody>
 
             <tr
-              v-for="row in filteredRows"
+              v-for="row in paginatedRows"
               :key="row.key"
               class="border-b border-slate-100 transition hover:bg-slate-50"
             >
@@ -1539,6 +1565,39 @@ onMounted(() => {
 
         </table>
 
+      </div>
+
+      <!-- PAGINATION -->
+      <div class="flex flex-col gap-3 border-t border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <p class="text-sm text-slate-500">
+          Menampilkan
+          {{ filteredRows.length === 0 ? 0 : (currentPage - 1) * perPage + 1 }}–{{ Math.min(currentPage * perPage, filteredRows.length) }}
+          dari {{ filteredRows.length }} item
+        </p>
+
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            :disabled="currentPage <= 1"
+            @click="currentPage = Math.max(1, currentPage - 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+
+          <span class="min-w-20 text-center text-sm font-semibold text-slate-700">
+            {{ currentPage }} / {{ totalPages }}
+          </span>
+
+          <button
+            type="button"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage = Math.min(totalPages, currentPage + 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
 
     </div>
