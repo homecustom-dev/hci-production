@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -57,6 +57,8 @@ const startingKeys = ref<string[]>([])
 const printing = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
+const currentPage = ref(1)
+const perPage = 10
 
 function unwrapArray(payload: any): AnyRecord[] {
   const candidates = [
@@ -159,18 +161,36 @@ async function loadQueue() {
   successMessage.value = ''
 
   try {
-    const response = await api.get('/ecommerce/orders', {
-      params: { per_page: 500 },
-    })
+    // Laravel membatasi maksimal 100 data per request. Ambil seluruh halaman
+    // agar antrean, pencarian, pilihan, dan total PCS tetap mencakup semua order.
+    const allOrders: AnyRecord[] = []
+    let page = 1
+    let lastPage = 1
 
-    const orders = unwrapArray(response.data)
-    queueItems.value = mapQueueItems(orders)
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
+
+      const orders = unwrapArray(response.data)
+      allOrders.push(...orders)
+
+      const paginator = response.data?.data
+      lastPage = Number(paginator?.last_page ?? 1)
+      if (!Number.isFinite(lastPage) || lastPage < 1) lastPage = 1
+      page += 1
+
+      // Respons non-paginated atau halaman kosong: hentikan loop.
+      if (!Array.isArray(paginator?.data) || orders.length === 0) break
+    } while (page <= lastPage)
+
+    queueItems.value = mapQueueItems(allOrders)
 
     // Buang pilihan yang sudah tidak ada di antrean setelah refresh.
     const validKeys = new Set(queueItems.value.map((item) => item.key))
     selectedKeys.value = selectedKeys.value.filter((key) => validKeys.has(key))
 
-    if (orders.length > 0 && !orders.some((order) => Array.isArray(order.items))) {
+    if (allOrders.length > 0 && !allOrders.some((order) => Array.isArray(order.items))) {
       errorMessage.value = 'API order belum mengirim relasi items. Pastikan endpoint ecommerce/orders memuat relasi items dan category.'
     }
   } catch (error: any) {
@@ -200,9 +220,25 @@ const filteredItems = computed(() => {
   ].some((value) => value.toLowerCase().includes(keyword)))
 })
 
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / perPage)))
+const paginatedItems = computed(() => {
+  const start = (currentPage.value - 1) * perPage
+  return filteredItems.value.slice(start, start + perPage)
+})
+const pageStart = computed(() => filteredItems.value.length === 0 ? 0 : (currentPage.value - 1) * perPage + 1)
+const pageEnd = computed(() => Math.min(currentPage.value * perPage, filteredItems.value.length))
+
+watch(search, () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
 const totalPcs = computed(() => filteredItems.value.reduce((total, item) => total + item.qty, 0))
 const selectedItems = computed(() => queueItems.value.filter((item) => selectedKeys.value.includes(item.key)))
-const allVisibleSelected = computed(() => filteredItems.value.length > 0 && filteredItems.value.every((item) => selectedKeys.value.includes(item.key)))
+const allVisibleSelected = computed(() => paginatedItems.value.length > 0 && paginatedItems.value.every((item) => selectedKeys.value.includes(item.key)))
 
 function toggleSelected(key: string) {
   selectedKeys.value = selectedKeys.value.includes(key)
@@ -212,10 +248,10 @@ function toggleSelected(key: string) {
 
 function toggleAllVisible() {
   if (allVisibleSelected.value) {
-    const visible = new Set(filteredItems.value.map((item) => item.key))
+    const visible = new Set(paginatedItems.value.map((item) => item.key))
     selectedKeys.value = selectedKeys.value.filter((key) => !visible.has(key))
   } else {
-    const merged = new Set([...selectedKeys.value, ...filteredItems.value.map((item) => item.key)])
+    const merged = new Set([...selectedKeys.value, ...paginatedItems.value.map((item) => item.key)])
     selectedKeys.value = [...merged]
   }
 }
@@ -574,7 +610,7 @@ onMounted(loadQueue)
           </thead>
 
           <tbody>
-            <tr v-for="item in filteredItems" :key="item.key" class="border-b border-slate-100 transition hover:bg-slate-50">
+            <tr v-for="item in paginatedItems" :key="item.key" class="border-b border-slate-100 transition hover:bg-slate-50">
               <td class="px-4 py-4 text-center">
                 <button type="button" @click="toggleSelected(item.key)" :aria-label="selectedKeys.includes(item.key) ? 'Batalkan pilihan' : 'Pilih item'">
                   <component :is="selectedKeys.includes(item.key) ? CheckSquare : Square" :size="18" :class="selectedKeys.includes(item.key) ? 'text-blue-600' : 'text-slate-400'" />
@@ -636,6 +672,33 @@ onMounted(loadQueue)
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="filteredItems.length > 0" class="flex flex-col gap-3 border-t border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <p class="text-sm text-slate-500">
+          Menampilkan {{ pageStart }}–{{ pageEnd }} dari {{ filteredItems.length }} item antrean
+        </p>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="currentPage <= 1"
+            @click="currentPage -= 1"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+          <span class="min-w-20 text-center text-sm text-slate-600">
+            Halaman {{ currentPage }} / {{ totalPages }}
+          </span>
+          <button
+            type="button"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage += 1"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
     </div>
   </div>

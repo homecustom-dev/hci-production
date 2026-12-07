@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -187,8 +187,6 @@ const router = useRouter()
 const loading = ref(false)
 const refreshing = ref(false)
 const search = ref('')
-const currentPage = ref(1)
-const itemsPerPage = 10
 const errorMessage = ref('')
 const actionError = ref('')
 const successMessage = ref('')
@@ -416,26 +414,6 @@ const filteredItems = computed(() => {
     item.category,
   ].some((value) => value.toLowerCase().includes(keyword)))
 })
-
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / itemsPerPage)))
-const paginatedItems = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
-  return filteredItems.value.slice(start, start + itemsPerPage)
-})
-const paginationStart = computed(() => filteredItems.value.length === 0 ? 0 : (currentPage.value - 1) * itemsPerPage + 1)
-const paginationEnd = computed(() => Math.min(currentPage.value * itemsPerPage, filteredItems.value.length))
-
-watch(search, () => {
-  currentPage.value = 1
-})
-
-watch(totalPages, (pages) => {
-  if (currentPage.value > pages) currentPage.value = pages
-})
-
-function goToPage(page: number) {
-  currentPage.value = Math.min(Math.max(1, page), totalPages.value)
-}
 
 const totalOrders = computed(() => new Set(items.value.map((item) => item.orderId)).size)
 const totalPcs = computed(() => items.value.reduce((sum, item) => sum + item.qty, 0))
@@ -754,10 +732,31 @@ async function loadOrders() {
   printItems.value = []
 
   try {
-    const response = await api.get('/ecommerce/orders', { params: { per_page: 500 } })
-    const orders = extractOrders(response.data)
-    if (!orders) throw new Error('Format response API order tidak dikenali.')
+    // Ambil seluruh halaman dari Laravel (maksimal 100 order per request).
+    // Semua item proses produksi ditampilkan sekaligus tanpa pagination tampilan.
+    const allOrders: BackendOrder[] = []
+    let page = 1
+    let lastPage = 1
 
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
+      const orders = extractOrders(response.data)
+      if (!orders) throw new Error('Format response API order tidak dikenali.')
+
+      allOrders.push(...orders)
+
+      const paginator = response.data?.data
+      lastPage = Number(paginator?.last_page ?? 1)
+      if (!Number.isFinite(lastPage) || lastPage < 1) lastPage = 1
+      page += 1
+
+      // Jika API mengembalikan array biasa (bukan paginator), cukup satu request.
+      if (!Array.isArray(paginator?.data) || orders.length === 0) break
+    } while (page <= lastPage)
+
+    const orders = allOrders
     const candidates: Array<{ order: BackendOrder; item: BackendOrderItem }> = []
 
     for (const order of orders) {
@@ -1251,7 +1250,7 @@ onUnmounted(() => {
             class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
           />
         </div>
-        <div class="text-xs text-slate-500">Menampilkan {{ paginationStart }}–{{ paginationEnd }} dari {{ filteredItems.length }} item</div>
+        <div class="text-xs text-slate-500">Total {{ filteredItems.length }} item</div>
       </div>
       <div class="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex flex-wrap items-center gap-2">
@@ -1306,7 +1305,7 @@ onUnmounted(() => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="item in paginatedItems" :key="item.key" class="align-top transition hover:bg-slate-50/70">
+            <tr v-for="item in filteredItems" :key="item.key" class="align-top transition hover:bg-slate-50/70">
               <td class="px-4 py-4 text-center">
                 <input
                   type="checkbox"
@@ -1378,7 +1377,7 @@ onUnmounted(() => {
               </td>
               <td class="px-5 py-4 text-xs text-slate-500">
                 <p class="inline-flex items-center gap-1"><CalendarDays :size="12" /> {{ item.orderDate }}</p>
-                <p class="mt-1">Update: {{ item.updatedAt }}</p>
+                <p class="mt-1">{{ item.updatedAt }}</p>
               </td>
               <td class="px-5 py-4">
                 <span class="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700">
@@ -1406,48 +1405,6 @@ onUnmounted(() => {
             </tr>
           </tbody>
         </table>
-      </div>
-
-      <!-- PAGINATION: 10 ITEM PER HALAMAN -->
-      <div
-        v-if="filteredItems.length > itemsPerPage"
-        class="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <p class="text-xs text-slate-500">
-          Halaman {{ currentPage }} dari {{ totalPages }} · 10 item per halaman
-        </p>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            :disabled="currentPage === 1"
-            @click="goToPage(currentPage - 1)"
-            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Sebelumnya
-          </button>
-          <button
-            v-for="page in totalPages"
-            :key="page"
-            type="button"
-            @click="goToPage(page)"
-            :class="[
-              'min-w-9 rounded-lg border px-3 py-2 text-xs font-semibold transition',
-              currentPage === page
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 text-slate-700 hover:bg-slate-50',
-            ]"
-          >
-            {{ page }}
-          </button>
-          <button
-            type="button"
-            :disabled="currentPage === totalPages"
-            @click="goToPage(currentPage + 1)"
-            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Berikutnya
-          </button>
-        </div>
       </div>
 
       <div v-if="missingResi > 0 && !loading" class="border-t border-amber-100 bg-amber-50 px-5 py-3 text-xs text-amber-800">

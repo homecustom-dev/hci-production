@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -154,6 +154,8 @@ const router = useRouter()
 const search = ref('')
 const dateFrom = ref('')
 const dateTo = ref('')
+const currentPage = ref(1)
+const itemsPerPage = 10
 const orders = ref<BackendOrder[]>([])
 
 const loading = ref(false)
@@ -571,6 +573,36 @@ const filteredRows =
     })
   })
 
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(filteredRows.value.length / itemsPerPage)),
+)
+
+const paginatedRows = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage
+  return filteredRows.value.slice(start, start + itemsPerPage)
+})
+
+const paginationStart = computed(() =>
+  filteredRows.value.length === 0 ? 0 : (currentPage.value - 1) * itemsPerPage + 1,
+)
+
+const paginationEnd = computed(() =>
+  Math.min(currentPage.value * itemsPerPage, filteredRows.value.length),
+)
+
+watch([search, dateFrom, dateTo], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
+function goToPage(page: number) {
+  currentPage.value = Math.min(Math.max(1, page), totalPages.value)
+}
+
 /* -------------------------------------------------------------------------- */
 /* SUMMARY                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -673,36 +705,39 @@ async function loadOrders() {
      *
      * bukan axios langsung.
      */
-    const response =
-      await api.get(
-        '/ecommerce/orders',
-        {
-          params: {
-            per_page: 100,
-          },
-        },
-      )
+    // Ambil seluruh halaman Laravel, maksimal 100 order per request.
+    // Daftar selesai dan ringkasan tidak akan terpotong pada 100 order pertama.
+    const allOrders: BackendOrder[] = []
+    let page = 1
+    let lastPage = 1
 
-    console.log(
-      '[COMPLETED] API RESPONSE:',
-      response.data,
-    )
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
 
-    const data =
-      extractOrders(
-        response.data,
-      )
+      if (page === 1) {
+        console.log('[COMPLETED] API RESPONSE:', response.data)
+      }
 
-    if (!data) {
-      console.error(
-        '[COMPLETED] Format response API tidak dikenali:',
-        response.data,
-      )
+      const pageOrders = extractOrders(response.data)
+      if (!pageOrders) {
+        console.error('[COMPLETED] Format response API tidak dikenali:', response.data)
+        throw new Error('Format response API order tidak dikenali.')
+      }
 
-      throw new Error(
-        'Format response API order tidak dikenali.',
-      )
-    }
+      allOrders.push(...pageOrders)
+
+      const paginator = response.data?.data
+      lastPage = Number(paginator?.last_page ?? 1)
+      if (!Number.isFinite(lastPage) || lastPage < 1) lastPage = 1
+      page += 1
+
+      // Untuk response array biasa, atau halaman kosong, tidak ada halaman lanjutan.
+      if (!Array.isArray(paginator?.data) || pageOrders.length === 0) break
+    } while (page <= lastPage)
+
+    const data = allOrders
 
     /*
      * Simpan SEMUA order dulu.
@@ -1242,7 +1277,7 @@ onMounted(() => {
             <!-- ROW -->
 
             <tr
-              v-for="row in filteredRows"
+              v-for="row in paginatedRows"
               :key="row.key"
               class="border-b border-slate-100 transition hover:bg-slate-50"
             >
@@ -1529,6 +1564,39 @@ onMounted(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div
+        v-if="filteredRows.length > 0"
+        class="flex flex-col gap-3 border-t border-slate-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p class="text-sm text-slate-500">
+          Menampilkan {{ paginationStart }}–{{ paginationEnd }} dari {{ filteredRows.length }} item selesai
+        </p>
+
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="currentPage <= 1"
+            @click="goToPage(currentPage - 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+
+          <span class="min-w-24 text-center text-sm text-slate-600">
+            Halaman {{ currentPage }} / {{ totalPages }}
+          </span>
+
+          <button
+            type="button"
+            :disabled="currentPage >= totalPages"
+            @click="goToPage(currentPage + 1)"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
     </div>
   </div>

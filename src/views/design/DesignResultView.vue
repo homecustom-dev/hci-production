@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -95,6 +95,8 @@ const statusFilter = ref('Semua')
 const items = ref<DesignItemView[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+const currentPage = ref(1)
+const perPage = 10
 
 /* -------------------------------------------------------------------------- */
 /* HELPERS                                                                    */
@@ -264,6 +266,20 @@ const readyProductionCount = computed(
   () => items.value.filter((item) => getProductionFilterValue(item.productionStatus) === 'siap').length,
 )
 
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / perPage)))
+const paginatedItems = computed(() => {
+  const start = (currentPage.value - 1) * perPage
+  return filteredItems.value.slice(start, start + perPage)
+})
+
+watch([search, statusFilter], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
 /* -------------------------------------------------------------------------- */
 /* DATA                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -323,15 +339,35 @@ async function loadResults() {
   errorMessage.value = ''
 
   try {
-    const response = await api.get('/ecommerce/orders', {
-      params: { per_page: 100 },
-    })
+    const orders: BackendOrder[] = []
+    let page = 1
+    let lastPage = 1
 
-    const orders = extractOrders(response.data)
-    if (!orders) {
-      console.error('[DESIGN RESULT] Format response tidak dikenali:', response.data)
-      throw new Error('Format response API order tidak dikenali.')
-    }
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
+
+      const pageOrders = extractOrders(response.data)
+      if (!pageOrders) {
+        console.error('[DESIGN RESULT] Format response tidak dikenali:', response.data)
+        throw new Error('Format response API order tidak dikenali.')
+      }
+
+      orders.push(...pageOrders)
+
+      // Laravel paginator: response.data.data berisi metadata pagination.
+      const paginator = response.data?.data
+      const reportedLastPage = Number(paginator?.last_page ?? 1)
+      lastPage = Number.isFinite(reportedLastPage) && reportedLastPage > 0
+        ? reportedLastPage
+        : 1
+
+      page += 1
+      if (!pageOrders.length) break
+      // Jika API mengembalikan array biasa (tanpa metadata paginator), cukup satu request.
+      if (!paginator || !Array.isArray(paginator?.data)) break
+    } while (page <= lastPage)
 
     const candidates: Array<{ order: BackendOrder; item: BackendOrderItem }> = []
 
@@ -484,7 +520,7 @@ onMounted(loadResults)
 
     <div v-else class="space-y-3">
       <article
-        v-for="item in filteredItems"
+        v-for="item in paginatedItems"
         :key="item.key"
         class="overflow-hidden rounded-lg border border-slate-200 bg-white"
       >
@@ -539,6 +575,31 @@ onMounted(loadResults)
       </article>
     </div>
 
-
+    <!-- PAGINATION -->
+    <div
+      v-if="filteredItems.length > 0"
+      class="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p class="text-xs text-slate-500">
+        Menampilkan
+        {{ (currentPage - 1) * perPage + 1 }}–{{ Math.min(currentPage * perPage, filteredItems.length) }}
+        dari {{ filteredItems.length }} item
+      </p>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          :disabled="currentPage <= 1"
+          @click="currentPage--"
+          class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >Sebelumnya</button>
+        <span class="text-xs font-medium text-slate-600">Halaman {{ currentPage }} / {{ totalPages }}</span>
+        <button
+          type="button"
+          :disabled="currentPage >= totalPages"
+          @click="currentPage++"
+          class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >Selanjutnya</button>
+      </div>
+    </div>
   </div>
 </template>

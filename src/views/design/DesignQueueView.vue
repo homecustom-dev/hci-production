@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search,
@@ -97,6 +97,8 @@ interface QueueRow {
 const router = useRouter()
 const search = ref('')
 const statusFilter = ref('Semua')
+const currentPage = ref(1)
+const itemsPerPage = 10
 const orders = ref<BackendOrder[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
@@ -362,6 +364,30 @@ const filteredRows = computed(() => {
   })
 })
 
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / itemsPerPage)))
+const paginatedRows = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage
+  return filteredRows.value.slice(start, start + itemsPerPage)
+})
+const paginationStart = computed(() =>
+  filteredRows.value.length === 0 ? 0 : (currentPage.value - 1) * itemsPerPage + 1,
+)
+const paginationEnd = computed(() =>
+  Math.min(currentPage.value * itemsPerPage, filteredRows.value.length),
+)
+
+watch([search, statusFilter], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages
+})
+
+function goToPage(page: number) {
+  currentPage.value = Math.min(Math.max(1, page), totalPages.value)
+}
+
 const waitingCount = computed(() => queueRows.value.filter((row) => row.status === 'Menunggu Desain').length)
 const processCount = computed(() => queueRows.value.filter((row) => row.status === 'Proses Desain').length)
 const totalQty = computed(() => queueRows.value.reduce((total, row) => total + row.qty, 0))
@@ -372,20 +398,39 @@ const totalQty = computed(() => queueRows.value.reduce((total, row) => total + r
 
 async function loadQueue() {
   loading.value = true
+  currentPage.value = 1
   errorMessage.value = ''
 
   try {
-    const response = await api.get('/ecommerce/orders', {
-      params: { per_page: 100 },
-    })
+    // Ambil seluruh order dari Laravel (maksimal 100 order per request).
+    // Pagination 10 item hanya berlaku di tampilan antrean.
+    const allOrders: BackendOrder[] = []
+    let page = 1
+    let lastPage = 1
 
-    const result = extractOrders(response.data)
-    if (!result) {
-      console.error('[DESIGN QUEUE] Format response tidak dikenali:', response.data)
-      throw new Error('Format response API order tidak dikenali.')
-    }
+    do {
+      const response = await api.get('/ecommerce/orders', {
+        params: { per_page: 100, page },
+      })
 
-    orders.value = result
+      const result = extractOrders(response.data)
+      if (!result) {
+        console.error('[DESIGN QUEUE] Format response tidak dikenali:', response.data)
+        throw new Error('Format response API order tidak dikenali.')
+      }
+
+      allOrders.push(...result)
+
+      const paginator = response.data?.data
+      lastPage = Number(paginator?.last_page ?? 1)
+      if (!Number.isFinite(lastPage) || lastPage < 1) lastPage = 1
+      page += 1
+
+      // Jika API mengembalikan array biasa, cukup satu request.
+      if (!Array.isArray(paginator?.data) || result.length === 0) break
+    } while (page <= lastPage)
+
+    orders.value = allOrders
   } catch (error: any) {
     console.error('[DESIGN QUEUE] Gagal memuat antrean:', error)
 
@@ -545,7 +590,7 @@ onMounted(loadQueue)
       <div class="flex flex-col gap-1 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="font-semibold text-slate-900">Daftar Antrean</h2>
-          <p class="mt-1 text-xs text-slate-500">{{ filteredRows.length }} item ditampilkan · {{ totalQty }} pcs dalam antrean</p>
+          <p class="mt-1 text-xs text-slate-500">{{ paginationStart }}–{{ paginationEnd }} dari {{ filteredRows.length }} item · {{ totalQty }} pcs dalam antrean</p>
         </div>
       </div>
 
@@ -578,7 +623,7 @@ onMounted(loadQueue)
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="row in filteredRows" :key="row.key" class="transition hover:bg-slate-50/70">
+            <tr v-for="row in paginatedRows" :key="row.key" class="transition hover:bg-slate-50/70">
               <td class="px-5 py-4 align-top">
                 <button
                   type="button"
@@ -676,8 +721,35 @@ onMounted(loadQueue)
         </table>
       </div>
 
-      <div v-if="!loading && filteredRows.length > 0" class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-        Menampilkan {{ filteredRows.length }} item dari {{ queueRows.length }} item antrean desain.
+      <div
+        v-if="!loading && filteredRows.length > 0"
+        class="flex flex-col gap-3 border-t border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p class="text-xs text-slate-500">
+          Menampilkan {{ paginationStart }}–{{ paginationEnd }} dari {{ filteredRows.length }} item hasil filter
+          ({{ queueRows.length }} total item antrean).
+        </p>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            @click="goToPage(currentPage - 1)"
+            :disabled="currentPage === 1"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+          <span class="min-w-20 text-center text-xs font-medium text-slate-600">
+            Halaman {{ currentPage }} / {{ totalPages }}
+          </span>
+          <button
+            type="button"
+            @click="goToPage(currentPage + 1)"
+            :disabled="currentPage === totalPages"
+            class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+        </div>
       </div>
     </div>
   </div>
