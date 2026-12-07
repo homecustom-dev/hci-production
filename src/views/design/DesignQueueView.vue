@@ -118,6 +118,26 @@ function normalize(value?: string | null): string {
     .toLowerCase()
     .replace(/[\s-]+/g, '_')
 }
+function isOrderClosed(order: BackendOrder): boolean {
+  const status = normalize(order.order_status)
+
+  const closedStatuses = [
+    'selesai',
+    'completed',
+    'complete',
+    'done',
+    'finished',
+    'dibatalkan',
+    'dibatalkan_pembeli',
+    'dibatalkan_penjual',
+    'cancelled',
+    'canceled',
+    'cancel',
+  ]
+
+  return closedStatuses.includes(status)
+}
+
 
 function getOrderItems(order: BackendOrder): BackendOrderItem[] {
   const sources = [order.items, order.order_items, order.ecommerce_order_items]
@@ -262,8 +282,11 @@ function extractOrders(responseData: any): BackendOrder[] | null {
 const queueRows = computed<QueueRow[]>(() => {
   const rows: QueueRow[] = []
 
-  for (const order of orders.value) {
-    const orderId = toNumber(order.id)
+for (const order of orders.value) {
+  // Jangan tampilkan order yang sudah selesai atau dibatalkan
+  if (isOrderClosed(order)) continue
+
+  const orderId = toNumber(order.id)
     const items = getOrderItems(order)
     const orderDateRaw =
       order.ordered_at ||
